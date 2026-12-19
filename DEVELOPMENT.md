@@ -1,129 +1,59 @@
-# 开发环境设置指南
+# 开发指南
 
-## 环境要求
-
-- Python 3.12+
-- Git
-
-## 初始化开发环境
-
-### 1. 克隆仓库
 ```bash
-git clone git@github.com:chorusfruit-233/JOJOSoul-ng.git
+git clone https://github.com/wd-fz/JOJOSoul-ng.git
 cd JOJOSoul-ng
 ```
 
-### 2. 创建虚拟环境
+## 星蚀远征
+
+无需前端构建工具。使用 Python 3.12+ 在仓库根目录运行 `python -m http.server 3000`，浏览器打开 [Web 入口](http://localhost:3000/web/index.html)。调试静态页面时请通过 HTTP 访问，浏览器通常会限制从本地文件导入 ES 模块。
+
+| 文件 | 职责 |
+| --- | --- |
+| `web/index.html` | 战场、手牌和弹窗的页面结构，内联像素图标 |
+| `web/expedition/game.mjs` | 卡牌、敌人、洗牌、战斗结算和存档校验，不依赖 DOM |
+| `web/expedition/app.mjs` | 渲染、交互、特效、音效和浏览器存储 |
+| `web/expedition/style.css` | 响应式布局与精灵图定位 |
+| `web/expedition/art/` | WebP 场景、角色、卡面和本地字体 |
+| `expedition.py` | 将页面、脚本、样式、素材及字体许可证嵌入一个 HTML |
+
+`newGame(seed)` 能复现相同的洗牌与奖励序列。战斗阶段用 `play(state, index)` 出牌，`endTurn(state)` 结算。战后调用 `choose(state, cardId)`，失败时调用 `retry(state)`。动作函数原地修改状态，非法操作返回 `false`。卡牌在数组中的下标同时是存档和插图 ID，调整顺序时需要一起考虑旧档迁移。
+
+远征的自动存档键为 `jojosoul.expedition.v1`，音效开关单独保存。读取前由 `validSave` 校验阶段、数值和所有牌堆。修改规则后用 Node.js 22 或更高版本运行测试。
+
 ```bash
-python3 -m venv venv
+node --check web/expedition/app.mjs
+node --test tests/expedition.test.mjs
+python expedition.py
 ```
 
-### 3. 激活虚拟环境
+离线导出器读取 HTML 里的单一 CSS 和模块入口，将样式表内带引号的相对 `url()` 与应用的 `./game.mjs` 导入内嵌。新增模块或其他资源加载方式时，需同步更新导出器和离线验证。导出文件可通过 `python expedition.py <输出路径>` 指定。
 
-**Linux/Mac:**
-```bash
-source venv/bin/activate
-```
+提交前打开 `dist/expedition.html`，确认断网时能出牌、结束回合、刷新续玩。也请检查手机竖屏、横屏和桌面布局，以及按键、战利品、重试和通关。
 
-**Windows:**
-```bash
-venv\Scripts\activate
-```
+## Python 启动器与经典模式
 
-### 4. 安装依赖
 ```bash
-pip install -r requirements.txt
-```
-
-### 5. 验证安装
-```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python JOJOSoul-ng.py
 ```
 
-## 开发工作流
+Windows PowerShell 用 `.venv\Scripts\Activate.ps1` 激活。图形入口需要 Tk 和可用的桌面环境。使用 `--expedition` 直接启动离线远征，使用 `--terminal` 直接进入经典终端模式。
 
-### 运行游戏
-```bash
-# 激活虚拟环境后
-python JOJOSoul-ng.py
-```
+`web/classic.html` 沿用原 Web Worker 和 Pyodide，仍会从网站根目录读取 `JOJOSoul-ng.py` 和 `display_manager.py`。保持远征桌面导出逻辑按需导入，以便经典 Web 版可以独立运行。
 
-### 打包为可执行文件
 ```bash
-pyinstaller --onefile --windowed --name "JOJOSoul" JOJOSoul-ng.py
-```
-
-### 测试
-```bash
-# 运行所有测试
 python -m pytest tests/ -v
-
-# 运行特定测试文件
-python -m pytest tests/test_player.py -v
-
-# 运行特定测试方法
-python -m pytest tests/test_player.py::TestPlayer::test_player_initialization -v
-```
-
-### 代码格式化
-```bash
-# 格式化代码
-black .
-
-# 检查代码格式
+flake8 JOJOSoul-ng.py expedition.py tests/ --extend-ignore=E402
 black --check .
-
-# 排序导入
-isort .
-
-# 检查代码质量
-flake8 .
+pyinstaller JOJOSoul.spec
 ```
 
-## 项目结构说明
+没有图形环境时可以设置 `CI=true` 跳过真实 GUI 用例。打包请使用仓库里的 spec 文件，它会把远征页面及素材带进可执行文件。生成的桌面程序在原游戏数据目录写入独立的 `expedition.html`，交给系统默认浏览器打开。
 
-```
-JOJOSoul-ng/
-├── JOJOSoul-ng.py    # 主游戏文件
-├── requirements.txt  # 项目依赖
-├── DEVELOPMENT.md    # 开发环境设置指南
-├── README.md        # 项目说明文档
-├── IFLOW.md         # iFlow 上下文文件
-├── .gitignore       # Git 忽略文件配置
-├── venv/            # 虚拟环境目录（不提交到版本控制）
-└── .github/workflows/
-    └── build.yml    # CI/CD 构建配置
-```
+## 贡献
 
-## 常见问题
-
-### 1. 模块未找到错误
-确保已激活虚拟环境并安装了依赖：
-```bash
-source venv/bin/activate  # Linux/Mac
-pip install -r requirements.txt
-```
-
-### 2. 图形界面无法显示
-确保系统支持图形界面，easygui 需要图形环境。
-
-### 3. 打包失败
-检查 PyInstaller 版本是否与 requirements.txt 中一致。
-
-## 贡献指南
-
-1. Fork 项目
-2. 创建功能分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 创建 Pull Request
-
-## 发布流程
-
-项目使用 GitHub Actions 自动构建多平台可执行文件：
-
-1. **推送到 master 分支**: 自动构建并上传 artifacts
-2. **推送版本标签**: 自动创建 Release 并上传多平台构建产物
-3. **夜间构建**: 每天自动运行测试和构建
-
-详细的发布指南请查看 [RELEASE.md](RELEASE.md)
+从 `master` 建立功能分支，完成修改和测试后提交 Pull Request。桌面发行记录和标签说明见 [RELEASE.md](RELEASE.md)。

@@ -8,6 +8,7 @@ ENV PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
+    python3-tk \
     python3-dev \
     dpkg-dev \
     build-essential \
@@ -23,9 +24,9 @@ COPY requirements.txt .
 RUN pip3 install --no-cache-dir -r requirements.txt
 
 # 复制源代码
-COPY JOJOSoul-ng.py .
-COPY display_manager.py .
-COPY JOJOSoul.spec .
+COPY JOJOSoul-ng.py display_manager.py expedition.py JOJOSoul.spec ./
+COPY web/index.html ./web/
+COPY web/expedition/ ./web/expedition/
 
 # 构建应用
 RUN pyinstaller JOJOSoul.spec

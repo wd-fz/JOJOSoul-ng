@@ -61,4 +61,8 @@ temp
 
 # Mobile
 mobile/
-web/
+
+# 仅打包远征模式所需的 Web 资源
+web/*
+!web/index.html
+!web/expedition/
