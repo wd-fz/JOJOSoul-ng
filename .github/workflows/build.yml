@@ -56,7 +56,7 @@ jobs:
       if: matrix.python-version == '3.12'
       run: |
         node --check web/expedition/app.mjs
-        node --test tests/expedition.test.mjs
+        node --test tests/*.test.mjs
         python expedition.py
 
     - name: Upload offline game

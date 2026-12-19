@@ -11,26 +11,31 @@ cd JOJOSoul-ng
 
 | 文件 | 职责 |
 | --- | --- |
-| `web/index.html` | 战场、手牌和弹窗的页面结构，内联像素图标 |
-| `web/expedition/game.mjs` | 卡牌、敌人、洗牌、战斗结算和存档校验，不依赖 DOM |
+| `web/index.html` | 战场、指令栏、弹窗和内联像素图标 |
+| `web/expedition/combat.mjs` | 敌人、元素、技能、遗物、预告和回合结算 |
+| `web/expedition/game.mjs` | 选区、难度、装备、成长、胜负、成就与存档校验 |
 | `web/expedition/app.mjs` | 渲染、交互、特效、音效和浏览器存储 |
 | `web/expedition/style.css` | 响应式布局与精灵图定位 |
-| `web/expedition/art/` | WebP 场景、角色、卡面和本地字体 |
+| `web/expedition/art/` | WebP 场景、角色、技能与装备图标和本地字体 |
 | `expedition.py` | 将页面、脚本、样式、素材及字体许可证嵌入一个 HTML |
 
-`newGame(seed)` 能复现相同的洗牌与奖励序列。战斗阶段用 `play(state, index)` 出牌，`endTurn(state)` 结算。战后调用 `choose(state, cardId)`，失败时调用 `retry(state)`。动作函数原地修改状态，非法操作返回 `false`。卡牌在数组中的下标同时是存档和插图 ID，调整顺序时需要一起考虑旧档迁移。
+规则模块与 DOM 无关。用 `newGame(mode, name)` 建档，`travel(state, stage)` 进入区域。战前可调用 `equip(state, stage)` 更换该地区掉落的遗物。使用 `buy` 和 `learn` 购买装备、升级技能。
 
-远征的自动存档键为 `jojosoul.expedition.v1`，音效开关单独保存。读取前由 `validSave` 校验阶段、数值和所有牌堆。修改规则后用 Node.js 22 或更高版本运行测试。
+`act(state, "cast", id)` 施法，`act(state, "attack", id)` 发动元素攻击并结算该回合。敌人出招由 `intent` 预告，`preview` 计算伤害。招式在攻击前锁定，首领血线跨阶段后，下次行动才按新阶段计算。胜负结算写入 `state.result`，再次进入区域或开始无尽挑战前不会重复发奖。
+
+远征存档使用 `jojosoul.expedition.v2`，音效偏好单独保存。读取前由 `validSave` 和 `validBattle` 校验状态。区域、技能和元素的编号用于存档和图像定位，重新排序时需要考虑旧档兼容性。旧抽卡版的 `jojosoul.expedition.v1` 不会被读取或覆盖。
+
+使用 Node.js 22 或更高版本运行规则和完整通关测试。
 
 ```bash
 node --check web/expedition/app.mjs
-node --test tests/expedition.test.mjs
+node --test tests/*.test.mjs
 python expedition.py
 ```
 
-离线导出器读取 HTML 里的单一 CSS 和模块入口，将样式表内带引号的相对 `url()` 与应用的 `./game.mjs` 导入内嵌。新增模块或其他资源加载方式时，需同步更新导出器和离线验证。导出文件可通过 `python expedition.py <输出路径>` 指定。
+离线导出器从 HTML 里的单一 CSS 与模块入口开始，内嵌样式表带引号的相对 `url()` 资源。它递归处理同目录的 `./文件名.mjs` 静态导入和再导出，在 import map 中每个模块只存一份。请避免循环依赖和动态导入。导出文件可通过 `python expedition.py <输出路径>` 指定。
 
-提交前打开 `dist/expedition.html`，确认断网时能出牌、结束回合、刷新续玩。也请检查手机竖屏、横屏和桌面布局，以及按键、战利品、重试和通关。
+提交前打开 `dist/expedition.html`，确认断网时能施法、攻击、切换区域和刷新续玩。请检查手机竖屏、横屏和桌面布局，以及按键、购物、遗物、重试和结局。
 
 ## Python 启动器与经典模式
 

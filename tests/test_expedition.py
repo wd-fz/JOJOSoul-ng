@@ -1,5 +1,6 @@
 import base64
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -47,6 +48,18 @@ def decode_embedded(source, media_type):
     return base64.b64decode(url[1]).decode("utf-8")
 
 
+def unpack_scripts(html):
+    scripts = re.search('<script type="importmap">(.*?)</script>', html)
+    app = re.search('<script type="module" src="([^"]+)">', html)
+    assert scripts.end() <= app.start()
+    modules = json.loads(scripts[1])["imports"]
+    modules["app.mjs"] = app[1]
+    return {
+        name: decode_embedded(url, "text/javascript")
+        for name, url in modules.items()
+    }
+
+
 def test_inline_assets_and_modules(web, tmp_path):
     output = expedition.build_expedition(tmp_path / "dist" / "game.html")
     html = output.read_text(encoding="utf-8")
@@ -55,8 +68,65 @@ def test_inline_assets_and_modules(web, tmp_path):
     css = decode_embedded(html, "text/css")
     assert decode_embedded(css, "image/png") == "scene"
     assert decode_embedded(css, r"image/svg\+xml") == "mask"
-    app = decode_embedded(html, "text/javascript")
-    assert decode_embedded(app, "text/javascript") == "export const value = 5;"
+    assert unpack_scripts(html) == {
+        "app.mjs": 'import {value} from "game.mjs";',
+        "game.mjs": "export const value = 5;",
+    }
+
+
+def test_standalone_entry(web, tmp_path):
+    source = "document.title = 'Standalone';"
+    (web / "expedition/app.mjs").write_text(source)
+    output = expedition.build_expedition(tmp_path / "game.html")
+    html = output.read_text(encoding="utf-8")
+    assert "importmap" not in html
+    assert decode_embedded(html, "text/javascript") == source
+
+
+def test_nested_modules_shared_dependency(web, tmp_path):
+    assets = web / "expedition"
+    (assets / "app.mjs").write_text(
+        'import {\n value,\n} from "./game.mjs"; import "./combat.mjs";'
+    )
+    (assets / "game.mjs").write_text(
+        "import { damage } from './combat.mjs';\n"
+        "export { damage as value } from './combat.mjs';\n"
+        "// import './ignored.mjs';\n"
+        "const label = './combat.mjs';"
+    )
+    (assets / "combat.mjs").write_text("export const damage = 20;")
+    html = expedition.build_expedition(tmp_path / "game.html").read_text(
+        encoding="utf-8"
+    )
+    modules = unpack_scripts(html)
+    assert html.count("data:text/javascript;base64,") == 3
+    assert modules["combat.mjs"] == "export const damage = 20;"
+    assert 'from "game.mjs"; import "combat.mjs";' in modules["app.mjs"]
+    assert modules["game.mjs"].count('from "combat.mjs"') == 2
+    assert "const label = './combat.mjs';" in modules["game.mjs"]
+
+
+def test_reject_circular_import(web, tmp_path):
+    (web / "expedition/game.mjs").write_text("export * from './app.mjs';")
+    with pytest.raises(ValueError, match="循环"):
+        expedition.build_expedition(tmp_path / "game.html")
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "../outer.mjs",
+        "./dir/combat.mjs",
+        "combat.mjs",
+        "https://example.com/mod.mjs",
+        "./combat.mjs?query",
+        "./combat.js",
+    ],
+)
+def test_reject_unsupported_module_path(web, tmp_path, ref):
+    (web / "expedition/game.mjs").write_text(f"import '{ref}';")
+    with pytest.raises(ValueError, match="同目录"):
+        expedition.build_expedition(tmp_path / "game.html")
 
 
 def test_reject_external_asset_without_overwriting(web, tmp_path):

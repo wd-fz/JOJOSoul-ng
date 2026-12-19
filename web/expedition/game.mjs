@@ -1,272 +1,292 @@
-// 卡牌 ID 同时用于插画和存档。效果与牌面说明共用同一份数值。
-const rules = [
-    { name: "烈焰斩", cost: 1, damage: 9 },
-    { name: "寒钢盾", cost: 1, block: 9 },
-    { name: "紫电", cost: 2, damage: 15, weak: 6 },
-    { name: "森之息", cost: 1, heal: 7 },
-    { name: "星芒", cost: 0, damage: 5, pierce: true },
-    { name: "陨火", cost: 2, damage: 26 },
-    { name: "霜晶", cost: 1, damage: 5, block: 9 },
-    { name: "暗涡", cost: 2, damage: 14, heal: 7 },
-    { name: "时砂", cost: 0, energy: 1 },
+import { FOES, SKILLS, RELICS, makeBattle, validBattle, attack, cast } from "./combat.mjs";
+
+export const MODES = [
+    { name: "无限金币", hp: 1, atk: 1, free: true },
+    { name: "简单", hp: .8, atk: .75 },
+    { name: "普通", hp: 1, atk: 1 },
+    { name: "坤难", hp: 1.22, atk: 1.2 },
+    { name: "炼狱", hp: 1.5, atk: 1.45 },
+    { name: "地狱", hp: 1.75, atk: 1.7 },
+];
+export const FINAL = FOES.length - 1;
+export const TURN_LIMIT = 12;
+export const MAX_LEVEL = 30;
+export const OXYGEN_SITES = [3, 5, 6, 7, 9];
+export const SHOP = [
+    { name: "长剑", info: "攻击力 +3", base: 100, step: 45, cap: 5 },
+    { name: "战铠", info: "生命上限 +12，防御 +2", base: 100, step: 35, cap: 5 },
+    { name: "魔法袍", info: "元素伤害 +8%", base: 160, step: 40, cap: 4 },
+    { name: "药水", info: "恢复 40% 生命，每场限用一次", base: 50, cap: 5 },
 ];
 
-export const CARDS = rules.map((card) => {
-    const lines = [];
-    if (card.damage) lines.push(`造成 ${card.damage} 点伤害`);
-    if (card.block) lines.push(`获得 ${card.block} 点格挡`);
-    if (card.weak) lines.push(`本回合敌攻 −${card.weak}`);
-    if (card.heal) lines.push(`恢复 ${card.heal} 点生命`);
-    if (card.pierce) lines.push("无视敌方护盾");
-    if (card.energy) lines.push(`恢复 ${card.energy} 点能量`, "不超过上限");
-    return { name: card.name, cost: card.cost, desc: lines.join("\n") };
-});
-
-function move(label, damage, block = 0) {
-    return { label, damage, block };
-}
-
-export const FOES = [
-    {
-        name: "幽影狼", area: "暮色断桥", hp: 56,
-        moves: [move("撕咬", 9), move("潜伏", 5, 5), move("扑杀", 14)],
-    },
-    {
-        name: "青焰守卫", area: "青藤遗迹", hp: 65,
-        moves: [move("架盾", 7, 9), move("焰刃", 19), move("盾击", 12, 4)],
-    },
-    {
-        name: "猩红术士", area: "绯红书库", hp: 82,
-        moves: [move("血咒", 17), move("结界", 6, 12), move("焚书", 22)],
-    },
-    {
-        name: "熔岩巨像", area: "熔岩废墟", hp: 96,
-        moves: [move("震地", 17, 6), move("岩甲", 12, 10), move("崩裂", 26)],
-    },
-    {
-        name: "蚀月骑士", area: "月蚀王座", hp: 120,
-        moves: [move("月刃", 21), move("夜幕", 13, 14), move("断月", 29), move("突刺", 20)],
-    },
+export const ACHIEVEMENTS = [
+    ["初次胜利", "击败第一个敌人", 50, s => s.kills > 0],
+    ["怪物猎人", "累计赢得 10 场战斗", 150, s => s.kills >= 10],
+    ["元素大师", "购买魔法袍", 80, s => s.gear[2] > 0],
+    ["技能专家", "将一门技能升到 3 级", 100, s => s.hero.skills.includes(3)],
+    ["技能收藏家", "掌握全部五门技能", 100, s => s.hero.skills.every(Boolean)],
+    ["雪山征服者", "击败冰霜巨人", 80, s => s.wins[5]],
+    ["遗迹之光", "击败暗影刺客", 80, s => s.wins[6]],
+    ["风暴掌控者", "击败雷电元素", 80, s => s.wins[7]],
+    ["神殿英雄", "击败青焰守卫", 120, s => s.wins[8]],
+    ["等级大师", "达到 10 级", 150, s => s.level >= 10],
+    ["世界拯救者", "在王座前赢得最终战", 300, s => s.wins[FINAL]],
+    ["逆转时刻", "在最终战触发隐藏结局", 500, s => s.secret],
+    ["踏遍大陆", "征服全部区域", 300, s => s.wins.every(Boolean)],
+    ["无尽勇者", "连续击败 5 波敌人", 250, s => s.best >= 5],
 ];
 
-const starter = [0, 1, 2, 3, 4, 0, 0, 1, 1, 2];
-const maxHp = 70;
-const maxEnergy = 3;
-const minEntryHp = 45;
-const restHeal = 20;
-const handSize = 5;
-const logLimit = 30;
+const integer = (n, lo = 0, hi = Number.MAX_SAFE_INTEGER) =>
+    Number.isSafeInteger(n) && n >= lo && n <= hi;
 
-function record(state, message) {
-    state.log.push(message);
-    if (state.log.length > logLimit) state.log.shift();
+function record(s, ...lines) {
+    s.log.push(...lines);
+    s.log = s.log.slice(-60);
 }
 
-// 只保存伪随机数当前状态，读档后的洗牌与选卡结果便能一致。
-function shuffled(state, pile) {
-    const copy = pile.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-        state.seed = (Math.imul(1664525, state.seed) + 1013904223) >>> 0;
-        const j = Math.floor((state.seed / 2 ** 32) * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
+export function needed(level) {
+    return 80 + 20 * (level - 1);
 }
 
-function drawHand(state) {
-    while (state.hand.length < handSize) {
-        if (state.draw.length === 0) {
-            state.draw = shuffled(state, state.discard);
-            state.discard = [];
-        }
-        state.hand.push(state.draw.pop());
-    }
-}
-
-function beginBattle(state) {
-    const foe = FOES[state.stage];
-    const hand = state.stage === 0 ? starter.slice(0, handSize) : [];
-    Object.assign(state, {
-        phase: "battle", hp: state.entryHp, block: 0, energy: maxEnergy,
-        enemyHp: foe.hp, enemyBlock: 0, weak: 0, turn: 1,
-        hand, draw: shuffled(state, state.deck.slice(hand.length)),
-        discard: [], rewards: [],
-    });
-    drawHand(state);
-    record(state, `${foe.area} · 遭遇${foe.name}`);
-}
-
-export function newGame(seed = Math.random() * 2 ** 32) {
-    const state = {
-        stage: 0, seed: seed >>> 0, entryHp: maxHp,
-        maxHp, maxEnergy, deck: starter.slice(), log: [],
+function attributes(level, [sword, armor, robe]) {
+    return {
+        maxHp: 100 + (level - 1) * 8 + armor * 12,
+        atk: 12 + (level - 1) * 2 + sword * 3,
+        def: armor * 2,
+        bonus: robe * 8,
     };
-    beginBattle(state);
-    return state;
 }
 
-export function intent(state) {
-    const moves = FOES[state.stage].moves;
-    const action = moves[(state.turn - 1) % moves.length];
-    return { ...action, damage: Math.max(0, action.damage - state.weak) };
+export function newGame(mode = 2, name = "星行者") {
+    if (!integer(mode, 0, MODES.length - 1)) throw new RangeError("未知难度");
+    const s = {
+        mode, name: name.trim().slice(0, 8) || "星行者",
+        level: 1, exp: 0, gold: 100, points: 1, gear: [0, 0, 0],
+        potions: 2, oxygen: mode === 5 ? 1 : 0, kills: 0,
+        wins: FOES.map(() => 0), badges: [], wave: 0, best: 0, secret: false,
+        hero: { hp: 100, ...attributes(1, [0, 0, 0]), skills: [1, 0, 0, 0, 0], relic: null },
+        log: [],
+    };
+    prepare(s, 0);
+    return s;
 }
 
-function rewardPool(deck) {
-    return deck.includes(8) ? [5, 6, 7] : [5, 6, 7, 8];
-}
-
-function victory(state) {
-    record(state, `击败了${FOES[state.stage].name}！`);
-    if (state.stage === FOES.length - 1) {
-        state.phase = "won";
-    } else {
-        state.phase = "reward";
-        // 时砂仅能获得一次，避免连续抽到满能量时无法使用的牌。
-        state.rewards = shuffled(state, rewardPool(state.deck)).slice(0, 3);
+// 区域解锁检查实际击败的敌人，重复挑战同一区域不会解锁其他支线。
+export function locked(s, stage) {
+    const required = { 3: 1, 4: 2, 6: 3, 7: 4, 9: 8, 10: 8, 11: 9 }[stage];
+    if (required != null && !s.wins[required]) return "击败" + FOES[required].name;
+    if (stage === 5 && s.level < 5) return "达到 5 级";
+    if (stage === 8) {
+        if (s.level < 7) return "达到 7 级";
+        if (s.wins.slice(5, 8).filter(Boolean).length < 2) return "雪山、遗迹、高地三选二通关";
     }
-}
-
-export function blockedReason(state, id) {
-    const card = rules[id];
-    if (state.energy < card.cost) return "能量不足";
-    if (card.heal && !card.damage && state.hp >= maxHp) return "生命值已满";
-    if (card.energy && state.energy >= maxEnergy) return "能量已满";
+    if (stage === 10 && s.level < 9) return "达到 9 级";
+    if (stage === FINAL && !s.wins[10]) return "击败神圣护卫";
     return "";
 }
 
-export function play(state, index) {
-    if (state.phase !== "battle" || !Number.isInteger(index)) return false;
-    const id = state.hand[index];
-    const card = rules[id];
-    if (!card || blockedReason(state, id)) return false;
+export function encounter(mode, stage, wave = 0) {
+    const { hp, atk } = MODES[mode];
+    if (!wave) return makeBattle(stage, hp, atk);
+    const foe = FOES[stage];
+    return makeBattle(stage, hp * (550 + wave * 95) / foe.hp, atk * (33 + wave * 4) / foe.atk);
+}
 
-    state.hand.splice(index, 1);
-    state.discard.push(id);
-    state.energy -= card.cost;
-    const effects = [];
+export function loot(s, stage, wave = 0) {
+    const first = !wave && !s.wins[stage];
+    const base = 90 + stage * 15;
+    return {
+        gold: wave ? 110 + wave * 10 : first ? base : Math.floor(base / 2),
+        exp: wave ? 140 + wave * 10 : first ? needed(stage + 1) : needed(stage + 1) / 2,
+        oxygen: first && OXYGEN_SITES.includes(stage) ? 1 : 0,
+        first,
+    };
+}
 
-    if (card.damage) {
-        const blocked = card.pierce ? 0 : Math.min(state.enemyBlock, card.damage);
-        state.enemyBlock -= blocked;
-        const hit = Math.min(state.enemyHp, card.damage - blocked);
-        state.enemyHp -= hit;
-        if (blocked) effects.push(`破盾 ${blocked}`);
-        if (hit) effects.push(`伤害 ${hit}`);
-    }
-    if (card.block) {
-        state.block += card.block;
-        effects.push(`格挡 +${card.block}`);
-    }
-    if (card.weak) {
-        const before = intent(state).damage;
-        state.weak += card.weak;
-        effects.push(`敌攻 −${before - intent(state).damage}`);
-    }
-    if (card.heal) {
-        const healed = Math.min(maxHp - state.hp, card.heal);
-        state.hp += healed;
-        if (healed) effects.push(`生命 +${healed}`);
-    }
-    if (card.energy) {
-        state.energy += card.energy;
-        effects.push(`能量 +${card.energy}`);
-    }
-    record(state, `${card.name} · ${effects.join("，")}`);
-    if (state.enemyHp === 0) victory(state);
+function prepare(s, stage, wave = 0) {
+    const { hero } = s;
+    s.wave = wave;
+    s.phase = "ready";
+    s.potionUsed = false;
+    s.result = null;
+    s.battle = encounter(s.mode, stage, wave);
+    hero.hp = wave > 1 ? Math.min(hero.maxHp, hero.hp + Math.ceil(hero.maxHp / 5)) : hero.maxHp;
+    record(s, `${wave ? "无尽第 " + wave + " 波 · " : ""}${FOES[stage].area} · 遭遇${FOES[stage].name}`);
+}
+
+export function travel(s, stage) {
+    if (!integer(stage, 0, FINAL) || locked(s, stage)) return false;
+    if (s.phase === "battle") record(s, "撤退，本场未获得奖励");
+    prepare(s, stage);
     return true;
 }
 
-export function endTurn(state) {
-    if (state.phase !== "battle") return false;
-    const { label, damage, block } = intent(state);
-    const hit = Math.min(state.hp, Math.max(0, damage - state.block));
-    state.hp -= hit;
-    state.block = 0;
-    state.weak = 0;
-    // 旧护盾仅抵挡一个玩家回合，不能囤积。
-    state.enemyBlock = block;
-    const result = hit ? `受到 ${hit} 点伤害` : "未受伤害";
-    record(state, `${label} · ${result}${block ? `，敌盾 +${block}` : ""}`);
-    if (state.hp === 0) {
-        state.phase = "lost";
+export function endless(s) {
+    if (!s.wins[FINAL] || s.phase === "battle" || (s.wave && s.phase === "ready")) return false;
+    const wave = s.phase === "victory" ? s.wave + 1 : 1;
+    prepare(s, 3 + ((wave - 1) % 9), wave);
+    return true;
+}
+
+function award(s) {
+    ACHIEVEMENTS.forEach(([name, , bonus, unlocked], id) => {
+        if (s.badges.includes(id) || !unlocked(s)) return;
+        s.badges.push(id);
+        s.gold += bonus;
+        record(s, `成就「${name}」 · 金币 +${bonus}`);
+    });
+}
+
+export function offer(s, id) {
+    const item = SHOP[id];
+    const rank = id === 3 ? s.potions : s.gear[id];
+    const cost = MODES[s.mode].free ? 0 : item.base + rank * (item.step || 0);
+    const level = id === 3 ? 1 : rank * 2 + (id === 2 ? 3 : 1);
+    let reason = "";
+    if (rank >= item.cap) reason = id === 3 ? "背包已满" : "已满级";
+    else if (s.level < level) reason = `${level} 级开放`;
+    else if (cost > s.gold) reason = "金币不足";
+    return { rank, cost, reason };
+}
+
+export function buy(s, id) {
+    if (!integer(id, 0, SHOP.length - 1) || s.result) return false;
+    const { cost, reason } = offer(s, id);
+    if (reason) return false;
+    s.gold -= cost;
+    if (id === 3) s.potions++;
+    else {
+        const hp = s.hero.maxHp;
+        s.gear[id]++;
+        Object.assign(s.hero, attributes(s.level, s.gear));
+        s.hero.hp += s.hero.maxHp - hp;
+    }
+    record(s, `购入${SHOP[id].name} · 金币 −${cost}`);
+    award(s);
+    return true;
+}
+
+export function learn(s, id) {
+    if (!integer(id, 0, SKILLS.length - 1) || s.result || !s.points || s.hero.skills[id] >= 3) return false;
+    s.hero.skills[id]++;
+    s.points--;
+    record(s, `${SKILLS[id].name}提升至 ${s.hero.skills[id]} 级`);
+    award(s);
+    return true;
+}
+
+function ownsRelic(s, id) {
+    return integer(id) && Object.hasOwn(RELICS, id) && s.wins[id] > 0;
+}
+
+export function equip(s, id) {
+    if (s.phase !== "ready" || !ownsRelic(s, id)) return false;
+    const remove = s.hero.relic === id;
+    s.hero.relic = remove ? null : id;
+    record(s, (remove ? "卸下" : "装备") + RELICS[id].name);
+    return true;
+}
+
+function finish(s, cause) {
+    const { stage } = s.battle;
+    const won = cause === "victory" || cause === "secret";
+    s.phase = won ? "victory" : "defeat";
+    s.result = { cause, level: s.level, badges: s.badges.length };
+    if (!won) {
+        record(s, cause === "timeout" ? "月蚀降临，时间耗尽" : "战斗失利");
+        return;
+    }
+    const reward = loot(s, stage, s.wave);
+    Object.assign(s.result, reward);
+    if (s.wave) s.best = Math.max(s.best, s.wave);
+    else s.wins[stage]++;
+    s.kills++;
+    s.gold += reward.gold;
+    s.oxygen += reward.oxygen;
+    s.exp += reward.exp;
+    record(s, `击败${FOES[stage].name} · 金币 +${reward.gold} · 经验 +${reward.exp}`);
+    if (reward.first && RELICS[stage]) record(s, "获得遗物 · " + RELICS[stage].name);
+    while (s.level < MAX_LEVEL && s.exp >= needed(s.level)) {
+        s.exp -= needed(s.level);
+        s.level++;
+        if (s.level < 15) s.points++;
+        Object.assign(s.hero, attributes(s.level, s.gear));
+        s.hero.hp = s.hero.maxHp;
+        record(s, `升至 ${s.level} 级，生命回满`);
+    }
+    if (s.level === MAX_LEVEL) s.exp = 0;
+    award(s);
+}
+
+export function act(s, action, id) {
+    if (s.result) return false;
+    const { battle: b, hero } = s;
+    let lines;
+    if (action === "attack") lines = attack(b, hero, id);
+    else if (action === "cast") lines = cast(b, hero, id);
+    else if (action === "potion") {
+        if (!s.potions || s.potionUsed || hero.hp === hero.maxHp) return false;
+        const amount = Math.min(hero.maxHp - hero.hp, Math.round(hero.maxHp * .4));
+        hero.hp += amount;
+        s.potions--;
+        s.potionUsed = true;
+        lines = [`使用药水 · 恢复 ${amount} 点生命`];
+    } else if (action === "oxygen") {
+        if (s.wave || b.stage !== FINAL || s.oxygen < 5 || b.hp * 100 > b.maxHp * 33) return false;
+        s.oxygen -= 5;
+        s.secret = true;
+        b.hp = 0;
+        record(s, "纯氧驱散了月蚀");
+        finish(s, "secret");
         return true;
     }
-
-    state.discard.push(...state.hand);
-    state.hand = [];
-    state.turn++;
-    state.energy = maxEnergy;
-    drawHand(state);
+    if (!lines) return false;
+    s.phase = "battle";
+    record(s, ...lines);
+    if (!b.hp) finish(s, "victory");
+    else if (!hero.hp) finish(s, "defeat");
+    else if (!s.wave && b.stage === FINAL && b.turn > TURN_LIMIT) finish(s, "timeout");
     return true;
 }
 
-export function nextHp(state) {
-    return Math.min(maxHp, Math.max(minEntryHp, state.hp + restHeal));
-}
-
-export function choose(state, id) {
-    if (state.phase !== "reward" || !state.rewards.includes(id)) return false;
-    state.deck.push(id);
-    state.entryHp = nextHp(state);
-    record(state, `获得${CARDS[id].name} · 生命 +${state.entryHp - state.hp}`);
-    state.stage++;
-    beginBattle(state);
-    return true;
-}
-
-export function retry(state) {
-    if (state.phase !== "lost") return false;
-    beginBattle(state);
-    return true;
-}
-
-// 读档既检查字段范围，也校验牌组守恒和关卡、胜负状态的一致性。
-function integer(value, min, max) {
-    return Number.isSafeInteger(value) && value >= min && value <= max;
-}
-
-function validPiles({ stage, phase, deck, hand, draw, discard, rewards }) {
-    const size = starter.length + stage;
-    for (const pile of [deck, hand, draw, discard, rewards]) {
-        if (!Array.isArray(pile) || pile.length > size) return false;
-        if (!pile.every((id) => integer(id, 0, CARDS.length - 1))) return false;
+function validResult(s) {
+    const { result: r, battle, hero, phase } = s;
+    if (phase === "battle" || phase === "ready") {
+        return r === null && battle.hp > 0 && hero.hp > 0;
     }
-    if (hand.length > handSize || deck.length !== size) return false;
-    if (!starter.every((id, i) => deck[i] === id)) return false;
-    if (deck.slice(starter.length).some((id) => id < 5)) return false;
-    if (deck.filter((id) => id === 8).length > 1) return false;
-
-    const inPlay = [...hand, ...draw, ...discard].sort();
-    if (inPlay.join() !== deck.slice().sort().join()) return false;
-
-    const pool = rewardPool(deck);
-    return rewards.length === (phase === "reward" ? 3 : 0) &&
-        new Set(rewards).size === rewards.length &&
-        rewards.every((id) => pool.includes(id));
+    if (!r || !integer(r.level, 1, s.level) || !integer(r.badges, 0, s.badges.length)) return false;
+    if (phase === "defeat") {
+        return battle.hp > 0 && ((r.cause === "defeat" && hero.hp === 0) ||
+            (r.cause === "timeout" && !s.wave && battle.stage === FINAL && battle.turn > TURN_LIMIT));
+    }
+    if (phase !== "victory" || battle.hp || !hero.hp) return false;
+    if (r.cause !== "victory" && !(r.cause === "secret" && s.secret && !s.wave && battle.stage === FINAL)) return false;
+    return integer(r.gold) && integer(r.exp) && integer(r.oxygen, 0, 1) && typeof r.first === "boolean";
 }
 
-export function validSave(state) {
-    if (!state || !integer(state.stage, 0, FOES.length - 1)) return false;
-    const foe = FOES[state.stage];
-    const { phase, hp, enemyHp, log } = state;
-    if (state.maxHp !== maxHp || state.maxEnergy !== maxEnergy) return false;
-    if (!integer(state.seed, 0, 2 ** 32 - 1)) return false;
-    if (!integer(state.entryHp, minEntryHp, maxHp)) return false;
-    if (!integer(state.turn, 1, Number.MAX_SAFE_INTEGER)) return false;
-    if (!integer(hp, 0, maxHp) || !integer(enemyHp, 0, foe.hp)) return false;
-    if (!integer(state.energy, 0, maxEnergy)) return false;
-    // 每回合最多花 4 能量（含时砂），即 4 张盾或 2 次紫电。
-    if (!integer(state.block, 0, 36) || !integer(state.weak, 0, 12)) return false;
-    const shieldLimit = Math.max(...foe.moves.map((action) => action.block));
-    if (!integer(state.enemyBlock, 0, shieldLimit)) return false;
-
-    if (!["battle", "lost", "reward", "won"].includes(phase)) return false;
-    if ((phase === "lost") !== (hp === 0)) return false;
-    if ((phase === "reward" || phase === "won") !== (enemyHp === 0)) return false;
-    if (phase === "won" && state.stage !== FOES.length - 1) return false;
-    if (phase === "reward" && state.stage === FOES.length - 1) return false;
-
-    if (!Array.isArray(log) || log.length > logLimit) return false;
-    if (!log.every((line) => typeof line === "string" && line.length <= 100)) return false;
-    return validPiles(state);
+export function validSave(s) {
+    if (!s || !integer(s.mode, 0, MODES.length - 1) ||
+        typeof s.name !== "string" || !s.name.length || s.name.length > 8 ||
+        !integer(s.level, 1, MAX_LEVEL) || !integer(s.exp, 0, needed(s.level) - 1) ||
+        !integer(s.gold) || !integer(s.points, 0, 14) || !integer(s.potions, 0, 5) ||
+        !integer(s.kills) || !integer(s.oxygen, 0, 6) || typeof s.secret !== "boolean" ||
+        typeof s.potionUsed !== "boolean" || !integer(s.best) || !integer(s.wave, 0, s.best + 1) ||
+        !validBattle(s.battle)) return false;
+    const { hero, gear, wins, badges, battle } = s;
+    if (!Array.isArray(gear) || gear.length !== 3 ||
+        !gear.every((n, i) => integer(n, 0, SHOP[i].cap)) ||
+        !Array.isArray(wins) || wins.length !== FOES.length || !wins.every(n => integer(n)) ||
+        !Array.isArray(badges) || new Set(badges).size !== badges.length ||
+        !badges.every(i => integer(i, 0, ACHIEVEMENTS.length - 1))) return false;
+    const stats = attributes(s.level, gear);
+    if (!hero || !Object.entries(stats).every(([k, v]) => hero[k] === v) ||
+        (hero.relic !== null && !ownsRelic(s, hero.relic)) ||
+        !integer(hero.hp, 0, stats.maxHp) || !Array.isArray(hero.skills) ||
+        hero.skills.length !== SKILLS.length || !hero.skills.every(n => integer(n, 0, 3)) ||
+        hero.skills.reduce((a, b) => a + b, 0) + s.points !== Math.min(15, s.level + 1)) return false;
+    if (s.wave ? !wins[FINAL] : locked(s, battle.stage)) return false;
+    const initial = encounter(s.mode, battle.stage, s.wave);
+    if (initial.maxHp !== battle.maxHp || initial.atk !== battle.atk) return false;
+    return validResult(s) && Array.isArray(s.log) && s.log.length <= 60 &&
+        s.log.every(line => typeof line === "string" && line.length <= 160);
 }
