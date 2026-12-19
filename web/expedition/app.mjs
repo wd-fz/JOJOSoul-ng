@@ -1,9 +1,11 @@
 import {
     MODES, SHOP, ACHIEVEMENTS, FINAL, TURN_LIMIT, MAX_LEVEL, OXYGEN_SITES,
-    newGame, act, validSave, travel, endless, locked, loot, encounter,
+    newGame, act, readSave, travel, endless, locked, loot, encounter,
+    HARBOR, DRAGON, DEPTHS, ISLANDS, SUPPLIES, sail, advance, sailingLock, canStartRun,
     offer, buy, learn, equip, needed,
 } from "./game.mjs";
 import { FOES, ELEMENTS, SKILLS, RELICS, skillText, intent, preview, statuses, skillLock } from "./combat.mjs";
+import { BOUNTIES, NOTES } from "./journal.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const icon = (id) => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -21,8 +23,8 @@ function restore() {
         sound = localStorage.getItem(soundKey) !== "off";
         const raw = localStorage.getItem(saveKey);
         if (raw) {
-            const data = JSON.parse(raw);
-            if (validSave(data)) return data;
+            const data = readSave(JSON.parse(raw));
+            if (data) return data;
             toast("进度数据异常，已开始新远征");
         }
     } catch (error) {
@@ -145,10 +147,43 @@ function skillButton(skill, id) {
     </button>`;
 }
 
+function objective() {
+    const { battle: b, voyage, wave, bounties, track } = state;
+    const id = BOUNTIES.findIndex(task => task.stage === b.stage);
+    const note = $("#quest");
+    let title, info, action;
+    if (voyage) {
+        title = `${DEPTHS[voyage.tier].name}连战 · ${b.stage - HARBOR + 1} / ${ISLANDS.length}`;
+        info = `第 ${voyage.turns + b.turn} 回合 · 药水${state.potionUsed ? "已用" : state.potions ? "可用" : "不足"}`;
+        action = "voyages";
+    } else if (wave) {
+        title = "无尽挑战";
+        info = `最高纪录 · ${state.best} 波`;
+        action = "badges";
+    } else if (id >= 0 && !bounties.includes(id)) {
+        title = `悬赏 · ${BOUNTIES[id].gold} G`;
+        info = track ? BOUNTIES[id].goal : "下场战斗开始记录悬赏";
+        if (track && b.stage >= HARBOR) {
+            const used = b.stage === 14 ? track.skills : track.elements;
+            const target = [3, 2, SKILLS.length, ELEMENTS.length][b.stage - HARBOR];
+            title = `悬赏 · ${b.stage === 14 ? "技能" : "元素"} ${used.filter(Boolean).length}/${target}`;
+        }
+        action = "bounties";
+    } else {
+        title = "怪物图鉴";
+        info = `已收录 ${state.wins.filter(Boolean).length} / ${FOES.length}`;
+        action = "codex";
+    }
+    note.dataset.action = action;
+    note.innerHTML = `${icon(action === "bounties" ? "log" : "journal")}<span><b>${title}</b><small>${info}</small></span>`;
+    note.title = info;
+}
+
 function render() {
     const { hero, battle: b, wave, level, mode, points } = state;
     const foe = FOES[b.stage];
     $(".arena").dataset.stage = b.stage;
+    objective();
     $("#area").textContent = wave ? `无尽 · 第 ${wave} 波` : foe.area;
     $("#gold").textContent = coins();
     $("#level").textContent = "Lv." + level;
@@ -165,8 +200,9 @@ function render() {
     $("#intent").classList.toggle("charging", move.counter !== null);
     $("#intent").ariaLabel = `${move.label}，攻击 ${move.damage}，${move.desc}，查看详情`;
     const hints = statuses(b);
+    $(".arena").classList.toggle("high-tide", hints.includes("涨潮"));
     if (move.desc !== "普通攻击" && !b.slow) hints.unshift(move.desc);
-    if (hero.relic !== null) hints.push(RELICS[hero.relic].name);
+    if (hero.relic !== null && !move.desc.includes(RELICS[hero.relic].name)) hints.push(RELICS[hero.relic].name);
     if (hints.length === 0) hints.push("每回合可先用一次技能，再选元素攻击");
     $("#readout").textContent = hints.join(" · ");
     $("#readout").classList.toggle("alert", move.counter !== null);
@@ -174,7 +210,7 @@ function render() {
     $("#skills").innerHTML = SKILLS.map(skillButton).join("");
     $('[data-action="potion"]').innerHTML = `${emblem(13)} × ${state.potions}`;
     $('[data-action="oxygen"]').innerHTML = `${emblem(14)} × ${state.oxygen}`;
-    $('[data-action="potion"]').title = state.potionUsed ? "本场已使用" : "恢复 40% 生命";
+    $('[data-action="potion"]').title = state.potionUsed ? (state.voyage ? "本次连战已使用" : "本场已使用") : "恢复 40% 生命";
     $('[data-action="oxygen"]').title = "纯氧 · 查看收集进度";
     $(".profile").title = `${MODES[mode].name}模式 · 攻击 ${hero.atk}　防御 ${hero.def}`;
     if (state.result) showResult();
@@ -193,7 +229,7 @@ function execute(action, id) {
     $("#toast").hidden = true;
     if (!act(state, action, id)) {
         if (action === "cast") toast(skillLock(b, hero, id));
-        if (action === "potion") toast(state.potionUsed ? "本场已使用药水" :
+        if (action === "potion") toast(state.potionUsed ? (state.voyage ? "整条航线只能用一次药水" : "本场已使用药水") :
             !state.potions ? "药水不足，可前往商店补充" : "生命已满");
         return;
     }
@@ -264,58 +300,122 @@ function show(title, html, type = "") {
     dialog.querySelector("button:not([hidden]):not([disabled])")?.focus({ preventScroll: true });
 }
 
+function resupply() {
+    const { hero, voyage, battle } = state;
+    const next = battle.stage + 1;
+    const options = SUPPLIES.map((item, id) => `<button data-action="advance" data-id="${id}">
+        <strong>${item.name}</strong><small>${item.info}</small></button>`).join("");
+    show(`${DEPTHS[voyage.tier].name}连战 · ${next - HARBOR} / ${ISLANDS.length}`, `
+        <p>击败${FOES[battle.stage].name} · 已用 ${voyage.turns + battle.turn} 回合</p>
+        <p class="results">生命 ${hero.hp} / ${hero.maxHp} · 药水${state.potionUsed ? "已用" : "未用"}</p>
+        <div class="next-stop landscape" data-stage="${next}"><b>下一站 · ${FOES[next].area}</b></div>
+        <p>${FOES[next].trait}</p>
+        <div class="options supplies">${options}</div>
+        <button class="back" data-action="map">查看地图</button>`);
+}
+
 function showResult() {
-    const { phase, battle: b, result: r, wave, badges } = state;
+    const { phase, battle: b, result: r, wave, badges, voyage, wins } = state;
     const win = phase === "victory";
+    if (voyage && win && b.stage < DRAGON) return resupply();
     const boss = b.stage === FINAL && !wave;
     const next = win && (wave || boss);
     const earned = badges.slice(r.badges).map(i => ACHIEVEMENTS[i]);
-    const heading = r.cause === "secret" ? "隐藏结局 · 新的黎明" :
+    const bounty = BOUNTIES[r.bounty];
+    const island = !voyage && ISLANDS[b.stage - HARBOR];
+    const heading = voyage ? DEPTHS[voyage.tier].name + (win ? "连战 · 凯旋" : "连战 · 失利") :
+        island && r.first && b.stage === DRAGON ? "归航 · 灯火重燃" : r.cause === "secret" ? "隐藏结局 · 新的黎明" :
         r.cause === "timeout" ? "月蚀降临" : win ? boss ? "王座解放" : "战斗胜利" : "战斗失利";
-    const message = r.cause === "secret" ? "纯氧驱散黑雾，骑士从长梦中醒来。两人一同走下了王座。" :
+    const message = voyage && win ? `完成四场连战 · 用时 ${voyage.turns + b.turn} 回合 · 最佳 ${state.crossings[voyage.tier]} 回合` :
+        island && r.first ? island.story :
+        r.cause === "secret" ? "纯氧驱散黑雾，骑士从长梦中醒来。两人一同走下了王座。" :
         r.cause === "timeout" ? "十二回合已过。试试升级火球术和元素爆发，或在月全蚀时释放 5 瓶纯氧。" :
         !win ? "装备和等级已保留。可以回到其他区域历练。" :
         boss ? "骑士的剑落在石阶上，第一缕晨光越过断桥。" :
         `${wave ? "无尽第 " + wave + " 波" : FOES[b.stage].area} · 击败${FOES[b.stage].name}`;
+    const openSea = r.level < ISLANDS[0].level && state.level >= ISLANDS[0].level;
+    const nextIsland = win && island && b.stage < DRAGON && !locked(state, b.stage + 1);
     show(heading, `<p>${message}</p>
         ${win ? `<p class="results">金币 +${r.gold}　经验 +${r.exp}${r.oxygen ? "　纯氧 +1" : ""}</p>` : ""}
-        ${r.first && RELICS[b.stage] ? `<p class="unlock">获得${RELICS[b.stage].name} · 下场出手前可在「技能」中装备</p>` : ""}
+        ${bounty ? `<p class="unlock">完成悬赏「${bounty.name}」 · 金币 +${bounty.gold}</p>` : ""}
+        ${!voyage && r.first && RELICS[b.stage] ? `<p class="unlock">获得${RELICS[b.stage].name} · 下场出手前可在「技能」中装备</p>` : ""}
         ${state.level > r.level ? `<p>升至 ${state.level} 级 · 可用技能点 ${state.points}</p>` : ""}
         ${earned.map(([name, , gold]) => `<p class="unlock">解锁「${name}」 · 金币 +${gold}</p>`).join("")}
         ${wave ? `<p>无尽纪录 · ${state.best} 波</p>` : ""}
         <div class="options">
+            ${openSea ? '<button class="ocean-link" data-action="islands">新航线 · 潮汐群岛</button>' : ""}
+            ${nextIsland ? `<button data-action="travel" data-id="${b.stage + 1}">继续航行 · ${FOES[b.stage + 1].area}</button>` : ""}
+            ${(voyage || (win && (boss || b.stage === DRAGON) && wins[FINAL] && wins[DRAGON])) ?
+                '<button data-action="voyages">挑战深海连战</button>' : ""}
             ${next || (wave && !win) ? `<button data-action="endless">${!win ? "从第一波重试" : wave ? "进入下一波" : "挑战无尽模式"}</button>` : ""}
             <button data-action="map">打开世界地图</button>
-            ${!wave ? `<button data-action="travel" data-id="${b.stage}">${win ? "再次挑战" : "满血重试"}</button>` : ""}
+            ${!wave && !voyage ? `<button data-action="travel" data-id="${b.stage}">${win ? "再次挑战" : "满血重试"}</button>` : ""}
         </div>`);
 }
 
-function world() {
-    const { wave, phase, battle, wins, mode } = state;
+function tabs(items, current) {
+    return `<div class="tabs">${Object.entries(items).map(([action, name]) =>
+        `<button data-action="${action}" aria-pressed="${action === current}">${name}</button>`
+    ).join("")}</div>`;
+}
+
+const mapTabs = { mainland: "星蚀大陆", islands: "潮汐群岛", voyages: "深海连战" };
+const bookTabs = { bounties: "悬赏", codex: "怪物图鉴", badges: "成就" };
+const portrait = id => `<i class="portrait" data-stage="${id}" aria-hidden="true"><i class="foe"><i class="sprite"></i></i></i>`;
+const backToResult = () => state.result ? '<button class="back" data-action="result">返回结算</button>' : "";
+
+function world(sea = state.battle.stage >= HARBOR) {
+    const { wave, phase, battle, wins, mode, voyage } = state;
     const regions = FOES.map((foe, id) => {
+        if ((id >= HARBOR) !== sea) return "";
         const why = locked(state, id);
         const reward = loot(state, id);
         const hp = encounter(mode, id).hp;
         const status = why || (wins[id] ? "已击败 × " + wins[id] : "可挑战");
-        return `<button class="region" data-action="travel" data-id="${id}" data-stage="${id}" ${why ? "disabled" : ""}>
-            <i class="landscape"></i><strong>${foe.area}</strong>
+        const here = !state.result && !wave && !voyage && battle.stage === id;
+        return `<button class="region ${here ? "here" : ""}" data-action="travel" data-id="${id}" data-stage="${id}" ${why ? "disabled" : ""}>
+            <i class="landscape">${sea ? portrait(id) : ""}</i>
+            <strong>${foe.area}${sea ? `<em>Lv.${ISLANDS[id - HARBOR].level}</em>` : ""}</strong>
             <span>${foe.name} · ${hp} HP</span>
-            <small>${status}${reward.oxygen ? " · 纯氧" : ""}${reward.first && RELICS[id] ? " · 遗物" : ""}</small>
+            ${sea ? `<span class="trait">${foe.trait}</span>` : ""}
+            <small>${status}${reward.oxygen ? " · 纯氧" : ""}${reward.first && RELICS[id] ? " · " + RELICS[id].name : ""}</small>
         </button>`;
     }).join("");
-    const canEndless = wins[FINAL] && phase !== "battle" && !(wave && phase === "ready");
-    show("世界地图", `<p class="intro">${MODES[mode].name} · 足迹 ${wins.filter(Boolean).length} / ${FOES.length}　
-        ${phase === "battle" ? "离开将放弃当前战斗" : "选定地区后满血出发"}</p>
-        <div class="regions">${regions}</div>
+    const canEndless = !sea && wins[FINAL] && canStartRun(state);
+    const intro = sea ? "断桥下漂走的河灯，在一座港口重新亮起。循着它找回失落的归航图。" :
+        `${MODES[mode].name} · 大陆足迹 ${wins.slice(0, HARBOR).filter(Boolean).length} / ${HARBOR}　${phase === "battle" ? "离开将放弃当前战斗" : "选定地区后满血出发"}`;
+    show("世界地图", `${tabs(mapTabs, sea ? "islands" : "mainland")}
+        <p class="intro">${intro}</p>
+        <div class="regions ${sea ? "islands" : ""}">${regions}</div>
         ${canEndless ? `<button class="gold" data-action="endless">${wave && phase === "victory" ? "继续无尽" : "无尽模式"} · 最高 ${state.best} 波</button>` : ""}
-        ${state.result ? '<button class="back" data-action="result">返回结算</button>' : ""}`, "map");
-    if (!state.result && !wave) dialog.querySelector(`[data-id="${battle.stage}"]`).classList.add("here");
+        ${backToResult()}`, "map");
+}
+
+function voyages() {
+    const routes = DEPTHS.map(({name, hp, atk}, i) => {
+        const why = sailingLock(state, i);
+        const best = state.crossings[i];
+        return `<div class="row">
+            ${emblem([1, 3, 4][i])}
+            <span><strong>${name} · ${best ? "最佳 " + best + " 回合" : "尚未通过"}</strong>
+            <small>生命 ×${hp} · 攻击 ×${atk}${why && i && !state.crossings[i - 1] ? " · 先通过" + DEPTHS[i-1].name : ""}</small></span>
+            <button data-action="sail" data-id="${i}" ${why ? "disabled" : ""}>${why ? "未开放" : "启航"}</button>
+        </div>`;
+    }).join("");
+    const intro = sailingLock(state, 0);
+    show("世界地图", `${tabs(mapTabs, "voyages")}
+        <div class="next-stop landscape" data-stage="${DRAGON}"><b>灯塔港 → 沉船湾 → 珊瑚圣所 → 风暴之眼</b></div>
+        <p class="intro">连续四战，保留剩余生命，整趟只能喝一次药。每战后选择补给，击败海龙结算奖励。</p>
+        ${intro ? `<p class="unlock">${intro}</p>` : ""}${routes}${backToResult()}`, "wide");
 }
 
 function go(stage, confirmed = false) {
-    if (!confirmed && (state.phase === "battle" || (state.wave && !state.result))) {
-        show("离开当前战场", `<p>本场不会获得奖励，已用药水不会返还。${state.wave ? "当前无尽挑战也会结束。" : ""}</p>
-            <div class="options"><button data-action="close">继续战斗</button>
+    const underway = state.voyage && !canStartRun(state);
+    if (!confirmed && (state.phase === "battle" || (state.wave && !state.result) || underway)) {
+        const warning = underway ? "离开将结束本次连战，无法领取航线奖励。" :
+            "本场不会获得奖励，已用药水不会返还。" + (state.wave ? "当前无尽挑战也会结束。" : "");
+        show("离开当前战场", `<p>${warning}</p>
+            <div class="options"><button data-action="${state.result ? "result" : "close"}">继续战斗</button>
             <button data-action="leave" data-id="${stage}">前往${FOES[stage].area}</button></div>`);
         return;
     }
@@ -371,13 +471,62 @@ function relics() {
         <button class="back" data-action="skills">返回技能</button>`);
 }
 
+function bounties() {
+    const { bounties, battle, wave, voyage } = state;
+    const track = state.track;
+    const rows = BOUNTIES.map(({ stage, name, goal, gold }, id) => {
+        const earned = bounties.includes(id);
+        const here = !wave && !voyage && stage === battle.stage;
+        const why = locked(state, stage);
+        const used = (names, counts) => names.filter((_, i) => counts[i]).join("、") || "无";
+        const actions = here && track && !earned && state.phase === "battle" ?
+            `<small class="observed">已用元素 · ${used(ELEMENTS, track.elements)}<br>
+            已用技能 · ${used(SKILLS.map(skill => skill.name), track.skills)}</small>` : "";
+        return `<div class="contract ${earned ? "earned" : here ? "active" : ""}">
+            ${portrait(stage)}
+            <div><strong>${name}</strong><small>${FOES[stage].area} · ${FOES[stage].name}</small></div>
+            <b>${earned ? "已领取" : gold + " G"}</b>
+            <p>${goal}</p>
+            <button data-action="${here ? "close" : "travel"}" data-id="${stage}" ${why ? "disabled" : ""}>
+                ${here ? "当前" : why ? "未开放" : "前往"}</button>${actions}</div>`;
+    }).join("");
+    show("远征手册", `${tabs(bookTabs, "bounties")}
+        <p class="intro">完成 ${bounties.length} / ${BOUNTIES.length} · 在对应区域获胜后自动领取，连战与无尽除外。</p>
+        <div class="contracts">${rows}</div>`, "book");
+}
+
+function codex(selected) {
+    const id = Number.isInteger(selected) ? selected : state.battle.stage;
+    const foe = FOES[id];
+    const count = state.wins[id];
+    const why = locked(state, id);
+    const entries = FOES.map((f, i) => `<button data-action="codex" data-id="${i}"
+        class="${state.wins[i] ? "" : "unread"}" aria-pressed="${id === i}" title="${f.name}" aria-label="${f.name}">
+        ${portrait(i)}</button>`).join("");
+    const affinity = foe.multipliers.map((n, i) => `<span>${emblem(i)}${n < 0 ? "吸收" : "×" + n}</span>`).join("");
+    const charge = foe.moves.find(m => m.counter !== null);
+    const tactic = foe.trait || (id === FINAL ? "首领换阶段后，弱点也会改变。" :
+        `用${ELEMENTS[charge.counter]}打断${charge.label}。`);
+    const page = `<div class="entry">
+        <div class="landscape" data-stage="${id}">${portrait(id)}<strong>${foe.area}</strong></div>
+        <div><h3>${foe.name} <small>${count ? "击败 × " + count : "未收录"}</small></h3>
+            <p>${count ? NOTES[id] : "在此地取得首胜，解锁这段故事。"}</p>
+            <p class="trait">${tactic}</p>
+        </div></div>`;
+    show("远征手册", `${tabs(bookTabs, "codex")}${page}
+        <div class="affinity"><b>开场相性</b>${affinity}</div>
+        <div class="entries">${entries}</div>
+        <p class="footnote">收录 ${state.wins.filter(Boolean).length} / ${FOES.length}　·　${why || "点击头像查看图鉴"}</p>`, "book");
+    if (Number.isInteger(selected)) dialog.querySelector('.entries [aria-pressed="true"]').focus({ preventScroll: true });
+}
+
 function badges() {
     const rows = ACHIEVEMENTS.map(([name, desc, gold], id) =>
         `<div class="row ${state.badges.includes(id) ? "earned" : ""}">${icon("trophy")}
         <span><strong>${name}</strong><small>${desc}</small></span>
         <b>${state.badges.includes(id) ? "已领取" : gold + " G"}</b></div>`).join("");
-    show("成就 · " + state.badges.length + " / " + ACHIEVEMENTS.length,
-        `<p class="intro">累计获胜 ${state.kills} 场 · 达成后自动领取金币</p>${rows}`);
+    show("远征手册", `${tabs(bookTabs, "badges")}<p class="intro">成就 ${state.badges.length} / ${ACHIEVEMENTS.length} · 累计获胜 ${state.kills} 场</p>
+        <div class="contracts">${rows}</div>`, "book");
 }
 
 function oxygen() {
@@ -399,7 +548,7 @@ function inspect() {
     }).join("");
     show(FOES[b.stage].name + " · " + move.label,
         `<p class="intro">${move.desc} · 本回合反击 ${move.damage} 点</p>${rows}
-        <p class="footnote">已计入当前增益和抗性 · 击杀不受反击</p>`);
+        <p class="footnote">${FOES[b.stage].trait || "已计入当前增益和抗性 · 击杀不受反击"}</p>`);
 }
 
 function settings() {
@@ -430,8 +579,9 @@ function help() {
         <p><b>元素攻击</b>　点选火、水、地、暗、光之一出手并结束回合。连续用相同元素伤害减半，标记「吸收」会给敌人回血。</p>
         <p><b>看破招式</b>　点敌人头顶的招式查看预计伤害。出现「打断」时用对应元素，能取消这次反击及附加效果。</p>
         <p><b>技能与道具</b>　攻击前可以先用一个技能。药水每场限用一次。点击技能面板学习或强化，14 级时可学满全部技能。</p>
-        <p><b>自由探索</b>　各地首胜奖励更高。雪山、暗影遗迹和风暴高地各藏有一件遗物，战前可在「技能」里选一件。十二回合内击败王座守卫，再挑战无尽模式。</p>
-        <p><b>快捷键</b>　1–5 攻击，Q W E R T 施法，M 地图，H 药水，? 帮助，Esc 设置或返回。</p>
+        <p><b>自由探索</b>　战前可在「技能」里选一件遗物。按手册中的条件战胜敌人能领取悬赏。王座守卫限十二回合内击败。</p>
+        <p><b>潮汐群岛</b>　2 级起从地图前往灯塔港。击败海龙和王座守卫即可挑战深海连战，四战共用一次药水。</p>
+        <p><b>快捷键</b>　1–5 攻击，Q W E R T 施法，M 地图，J 手册，H 药水，? 帮助，Esc 设置或返回。</p>
         </div>`);
 }
 
@@ -458,7 +608,10 @@ function purchase(type, id) {
 
 const menus = {
     close: () => dialog.close(),
-    map: world, settings, history, intent: inspect, help, skills, shop, badges, oxygen, create, relics,
+    map: () => world(), mainland: () => world(false), islands: () => world(true), voyages,
+    settings, history, intent: inspect, help, skills, shop, bounties, codex, badges, oxygen, create, relics,
+    sail(tier) { if (sail(state, tier)) depart(); },
+    advance(choice) { if (advance(state, choice)) depart(); },
     equip(id) {
         if (equip(state, id)) {
             commit();
@@ -503,6 +656,7 @@ document.addEventListener("keydown", event => {
     if (/^[1-5]$/.test(key)) execute("attack", Number(key) - 1);
     else if (key.length === 1 && keys.includes(key)) execute("cast", keys.indexOf(key));
     else if (key === "M") world();
+    else if (key === "J") bounties();
     else if (key === "H") execute("potion");
     else if (key === "ESCAPE") settings();
     else if (key === "?") help();

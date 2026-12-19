@@ -13,7 +13,8 @@ cd JOJOSoul-ng
 | --- | --- |
 | `web/index.html` | 战场、指令栏、弹窗和内联像素图标 |
 | `web/expedition/combat.mjs` | 敌人、元素、技能、遗物、预告和回合结算 |
-| `web/expedition/game.mjs` | 选区、难度、装备、成长、胜负、成就与存档校验 |
+| `web/expedition/game.mjs` | 选区、连战、装备、成长、胜负、成就与存档校验 |
+| `web/expedition/journal.mjs` | 图鉴故事、悬赏条件和本场已用招式统计 |
 | `web/expedition/app.mjs` | 渲染、交互、特效、音效和浏览器存储 |
 | `web/expedition/style.css` | 响应式布局与精灵图定位 |
 | `web/expedition/art/` | WebP 场景、角色、技能与装备图标和本地字体 |
@@ -23,7 +24,11 @@ cd JOJOSoul-ng
 
 `act(state, "cast", id)` 施法，`act(state, "attack", id)` 发动元素攻击并结算该回合。敌人出招由 `intent` 预告，`preview` 计算伤害。招式在攻击前锁定，首领血线跨阶段后，下次行动才按新阶段计算。胜负结算写入 `state.result`，再次进入区域或开始无尽挑战前不会重复发奖。
 
-远征存档使用 `jojosoul.expedition.v2`，音效偏好单独保存。读取前由 `validSave` 和 `validBattle` 校验状态。区域、技能和元素的编号用于存档和图像定位，重新排序时需要考虑旧档兼容性。旧抽卡版的 `jojosoul.expedition.v1` 不会被读取或覆盖。
+主线王座编号固定为 `FINAL`，群岛从 `HARBOR` 排到 `DRAGON`。普通战斗中 `trackAction` 只在动作成功后更新计数，`finish` 在升级前检查悬赏。纯氧结局、无尽和深海连战不计算悬赏。索引写入存档的任务和成就应追加在列表末尾。
+
+`sail(state, tier)` 开始四站连战，`advance(state, choice)` 在途中结算时选择补给并进入下一站。已通过的站点回合数记录在 `voyage.turns`，当前站使用 `battle.turn`。只有末站结算航线奖励和最少回合纪录。航线敌人上限由难度、站点、航线档位和补给共同决定，读档时会重算校验。
+
+远征存档使用 `jojosoul.expedition.v2`，音效偏好单独保存。`readSave` 为已有十二地区存档补齐四个海域和手册字段，已开打的旧战斗保留进度并跳过本场悬赏。迁移后由 `validSave` 和 `validBattle` 校验状态。区域、技能和元素的编号用于存档和图像定位，重新排序时需要考虑旧档兼容性。旧抽卡版的 `jojosoul.expedition.v1` 不会被读取或覆盖。
 
 使用 Node.js 22 或更高版本运行规则和完整通关测试。
 

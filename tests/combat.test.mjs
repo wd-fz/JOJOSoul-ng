@@ -15,8 +15,8 @@ const veteran = () => ({
 
 const copy = (obj) => JSON.parse(JSON.stringify(obj));
 
-test("十二个区域均有可行的打断招式，难度系数独立影响生命与攻击", () => {
-    assert.equal(FOES.length, 12);
+test("十六个区域均有可行的打断招式，难度系数独立影响生命与攻击", () => {
+    assert.equal(FOES.length, 16);
     assert.deepEqual(ELEMENTS, ["火焰", "水流", "大地", "暗影", "闪光"]);
     for (const [stage, foe] of FOES.entries()) {
         const b = makeBattle(stage, 1.5, 1.25);
@@ -214,7 +214,7 @@ test("战斗存档拒绝未知区域、越界数值、损坏冷却和相互矛�
     const b = makeBattle(0);
     assert.equal(validBattle(null), false);
     for (const change of [
-        { stage: 12 }, { hp: -1 }, { maxHp: 5 }, { atk: "12" }, { turn: 0 },
+        { stage: FOES.length }, { hp: -1 }, { maxHp: 5 }, { atk: "12" }, { turn: 0 },
         { skillUsed: 1 }, { lastElement: 5 }, { cooldowns: [0] },
         { cooldowns: [0, 7, 0, 0, 0] }, { guard: 20 }, { guard: 50, slow: 10 },
         { burst: 40 }, { burstTurns: 1 }, { exposed: true, armor: true },
@@ -235,4 +235,123 @@ test("霜心石打断回血、残影刃连用减罚、雷鸣角低血增伤，�
     hero.hp = 40;
     assert.equal(preview(b, hero, 0).damage, 28);
     assert.equal(preview(makeBattle(4), hero, 0).damage, -24);
+});
+
+test("巨蟹退潮怕火，涨潮吸水，使用闪光可打断巨钳并避免易伤", () => {
+    const b = makeBattle(12);
+    const hero = recruit();
+    assert.ok(statuses(b).includes("退潮"));
+    assert.equal(preview(b, hero, 0).damage, 26);
+    attack(b, hero, 0);
+    assert.ok(b.armor);
+    assert.ok(statuses(b).includes("涨潮"));
+    assert.equal(preview(b, hero, 1).damage, -12);
+    assert.equal(preview(b, hero, 2).damage, 15);
+    assert.equal(intent(b, hero).counter, 4);
+    const hp = hero.hp;
+    attack(b, hero, 4);
+    assert.equal(hero.hp, hp);
+    assert.equal(b.exposed, false);
+    assert.ok(statuses(b).includes("退潮"));
+});
+
+test("船长吸收上次元素，打断方式随之改变且不影响另一个存档", () => {
+    const hero = recruit();
+    const water = makeBattle(13);
+    const fire = makeBattle(13);
+    attack(water, hero, 1);
+    attack(fire, hero, 0);
+    assert.ok(statuses(water).includes("吸收水流"));
+    assert.equal(preview(water, hero, 1).damage, -12);
+    assert.match(intent(water, hero).desc, /闪光可打断/);
+    assert.match(intent(fire, hero).desc, /水流可打断/);
+    const hp = hero.hp;
+    assert.match(attack(water, hero, 4).join(), /打断了鬼火炮/);
+    assert.equal(hero.hp, hp);
+    assert.ok(preview(water, hero, 1).damage > 0);
+    assert.ok(preview(water, hero, 4).damage < 0);
+});
+
+test("女巫的护甲每轮刷新，任何技能均可击碎且读档不重置", () => {
+    const b = makeBattle(14);
+    const hero = recruit();
+    assert.equal(preview(b, hero, 3).damage, 14);
+    assert.match(statuses(b).join(), /施法可破/);
+    assert.ok(cast(b, hero, 0));
+    assert.equal(preview(copy(b), hero, 3).damage, 28);
+    assert.doesNotMatch(statuses(b).join(), /施法可破/);
+    attack(b, hero, 3);
+    assert.equal(preview(b, hero, 3).damage, -12);
+    assert.equal(preview(b, hero, 0).damage, 14);
+    assert.ok(validBattle(b));
+});
+
+test("海龙半血加快潮汐，跨阶段仍可按原预告打断龙息，读档不改变结果", () => {
+    const b = makeBattle(15);
+    const hero = veteran();
+    assert.deepEqual(statuses(b), ["潜渊", "退潮"]);
+    attack(b, hero, 0);
+    assert.ok(statuses(b).includes("退潮"));
+    b.hp = b.maxHp / 2 + 1;
+    const hp = hero.hp;
+    const before = copy(b);
+    assert.equal(intent(b, hero).counter, 4);
+    attack(b, hero, 4);
+    assert.equal(hero.hp, hp);
+    assert.equal(b.hp, before.hp - preview(before, hero, 4).damage);
+    assert.deepEqual(statuses(b).slice(0, 2), ["狂澜", "退潮"]);
+    const loaded = copy(b);
+    const restored = copy(hero);
+    attack(b, hero, 1);
+    attack(loaded, restored, 1);
+    assert.deepEqual(b, loaded);
+    assert.deepEqual(hero, restored);
+    assert.ok(statuses(b).includes("涨潮"));
+    assert.equal(preview(b, hero, 1).multiplier, -2);
+    assert.equal(preview(b, hero, 3).multiplier, 2.4);
+});
+
+test("潮甲片只在未施法时抵御反击，逆潮鳞只在切换元素时加成且不阻止吸收", () => {
+    const hero = { ...recruit(), relic: 12 };
+    const b = makeBattle(1);
+    assert.equal(intent(b, hero).damage, 6);
+    attack(b, hero, 0);
+    assert.equal(hero.hp, 94);
+    assert.equal(intent(b, hero).damage, 10);
+    cast(b, hero, 0);
+    assert.equal(intent(b, hero).damage, 13);
+    attack(b, hero, 1);
+    assert.equal(hero.hp, 81);
+
+    const scales = { ...recruit(), relic: 15 };
+    const tree = makeBattle(1);
+    assert.equal(preview(tree, scales, 0).damage, 24);
+    attack(tree, scales, 0);
+    assert.equal(preview(tree, scales, 0).damage, 6);
+    assert.equal(preview(tree, scales, 3).damage, 20);
+    const crab = makeBattle(12);
+    attack(crab, scales, 0);
+    assert.equal(preview(crab, scales, 1).damage, -12);
+});
+
+test("各潮汐、阶段和上次元素组合下，蓄力预告都不会要求被吸收的元素", () => {
+    const hero = veteran();
+    for (const id of [12, 13, 14, 15]) {
+        const b = makeBattle(id);
+        for (const hp of [b.maxHp, Math.floor(b.maxHp / 2)]) {
+            b.hp = hp;
+            for (let turn = 1; turn <= 12; turn++) {
+                b.turn = turn;
+                for (const last of ELEMENTS.keys()) {
+                    b.lastElement = last;
+                    const { counter } = intent(b, hero);
+                    if (counter !== null) {
+                        const { damage, hint } = preview(b, hero, counter);
+                        assert.ok(damage > 0);
+                        assert.match(hint, /打断/);
+                    }
+                }
+            }
+        }
+    }
 });

@@ -62,6 +62,9 @@
         <symbol id="pin" viewBox="0 0 16 20">
             <path fill="currentColor" fill-rule="evenodd" d="M4 0h8v2h2v2h2v7h-2v2h-2v3h-2v2H9v2H7v-2H6v-2H4v-3H2v-2H0V4h2V2h2zm1 4v6h6V4z"/>
         </symbol>
+        <symbol id="journal" viewBox="0 0 20 20">
+            <path fill="currentColor" fill-rule="evenodd" d="M1 3h7v1h4V3h7v13h-7v1H8v-1H1zm2 2v9h5v1h1V6H8V5zm14 0h-5v1h-1v9h1v-1h5z"/>
+        </symbol>
         <symbol id="skull" viewBox="0 0 16 16">
             <path fill="currentColor" fill-rule="evenodd" d="M4 1h8v1h2v2h2v7h-2v1h-2v3h-2v-2H9v2H7v-2H6v2H4v-3H2v-1H0V4h2V2h2zm-1 5v4h3V7zm10 0-3 1v3h3z"/>
         </symbol>
@@ -91,6 +94,7 @@
         <section class="arena" aria-label="战场">
             <div class="scenery" aria-hidden="true"></div>
             <div class="motes" aria-hidden="true"></div>
+            <button class="quest" id="quest"></button>
             <div class="fighter hero">
                 <div class="actor" aria-hidden="true"><i class="sprite"></i></div>
                 <div class="stats" id="hero"></div>
@@ -123,7 +127,7 @@
                     <button data-action="oxygen" aria-label="纯氧"></button>
                 </div>
                 <button class="command" data-action="skills"><svg aria-hidden="true"><use href="#star"/></svg>技能<span id="points"></span></button>
-                <button class="command" data-action="badges"><svg aria-hidden="true"><use href="#trophy"/></svg>成就</button>
+                <button class="command" data-action="bounties"><svg aria-hidden="true"><use href="#journal"/></svg>手册</button>
             </div>
         </section>
         <div id="announce" class="sr" aria-live="polite"></div>

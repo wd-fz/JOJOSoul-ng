@@ -6,6 +6,8 @@ export const RELICS = {
     5: { name: "霜心石", info: "成功打断反击时，恢复 6% 最大生命", icon: 1 },
     6: { name: "残影刃", info: "连用同一元素保留 75% 伤害", icon: 3 },
     7: { name: "雷鸣角", info: "生命不超过 40% 时，元素伤害提高 30%", icon: 4 },
+    12: { name: "潮甲片", info: "本回合未施法时，受到的反击伤害减少 20%", icon: 7 },
+    15: { name: "逆潮鳞", info: "切换元素时无视护甲并增伤 10%，首击无效", icon: 8 },
 };
 
 export const SKILLS = [
@@ -169,6 +171,62 @@ export const FOES = [
             },
         ],
     },
+    {
+        name: "潮甲巨蟹", area: "灯塔港", hp: 145, atk: 13,
+        trait: "退潮怕火，涨潮吸水。用闪光打断巨钳，避开易伤。",
+        multipliers: [2.2, 0.6, 1, 1.2, 1.4],
+        tide: { turns: 1, multipliers: [0.5, -1, 2.5, 1, 1.4] },
+        moves: [
+            move("缩壳", 0.7, null, "armor"),
+            move("巨钳", 1.8, "闪光", "exposed"),
+        ],
+    },
+    {
+        name: "幽帆船长", area: "沉船湾", hp: 285, atk: 23,
+        trait: "吸收上次用过的元素。用水流打断鬼火炮，水流被吸收时改用闪光。",
+        multipliers: [1.7, 1.5, 0.7, 0.5, 2.2],
+        echo: true,
+        moves: [
+            move("钩索", 0.7, null, "exposed"),
+            move("鬼火炮", 1.7, "水流", "drain"),
+            move("弯刀", 1.2),
+        ],
+    },
+    {
+        name: "珊瑚女巫", area: "珊瑚圣所", hp: 420, atk: 30,
+        trait: "每回合施法可击碎当轮护甲。退潮弱暗影，涨潮弱火焰。",
+        multipliers: [1.4, -1, 1, 2.3, 0.5],
+        tide: { turns: 1, multipliers: [2.3, 0.6, 1.4, -1, 1.2] },
+        spellWard: true,
+        moves: [
+            move("夺魂歌", 0.9, null, "drain"),
+            move("荆冠", 2, "大地", "exposed"),
+            move("碎晶", 1.3),
+            move("迷雾", 1.7, "闪光", "drain"),
+        ],
+    },
+    {
+        name: "深渊海龙", area: "风暴之眼", hp: 780, atk: 39,
+        trait: "潮汐每两回合交替，半血后每回合交替。打断龙息可阻止吸血。",
+        form: "潜渊", multipliers: [2.2, -1.5, 1, 0.6, 1.5],
+        tide: { turns: 2, multipliers: [-1.5, 0.6, 2.2, 1.5, 1] },
+        moves: [
+            move("摆尾", 1.1),
+            move("龙息", 1.8, "闪光", "drain"),
+            move("鳞盾", 0.8, null, "armor"),
+            move("漩涡", 1.9, "暗影", "exposed"),
+        ],
+        forms: [{
+            form: "狂澜", threshold: 50, multipliers: [1, 2.4, 1.3, -2, 1.6],
+            tide: { turns: 1, multipliers: [1.4, -2, 1.3, 2.4, 0.7] },
+            moves: [
+                move("裂海", 1.2, null, "exposed"),
+                move("龙息", 2, "大地", "drain"),
+                move("撕咬", 1.4),
+                move("覆舟", 2.1, "火焰"),
+            ],
+        }],
+    },
 ];
 
 export function makeBattle(stage, hpScale = 1, atkScale = 1) {
@@ -187,23 +245,41 @@ function form(b) {
     return foe.forms?.find((f) => b.hp * 100 <= b.maxHp * f.threshold) ?? foe;
 }
 
+// 潮汐按战斗总回合推进。首领转阶段会改变潮速，读档后可直接重算。
+function highTide(b, phase) {
+    return phase.tide && Math.floor((b.turn - 1) / phase.tide.turns) % 2 === 1;
+}
+
+function affinity(b, phase, id) {
+    if (phase.echo && b.lastElement === id) return -1;
+    return (highTide(b, phase) ? phase.tide : phase).multipliers[id];
+}
+
+function armored(b, phase) {
+    return b.armor || (phase.spellWard && !b.skillUsed);
+}
+
 export function intent(b, hero) {
-    const { moves } = form(b);
+    const { moves, echo } = form(b);
     const action = moves[(b.turn - 1) % moves.length];
     if (b.slow) {
         return { label: action.label, damage: 0, counter: null, effect: "", desc: "时间减缓，跳过反击" };
     }
+    const counter = echo && action.counter === b.lastElement ? ELEMENTS.indexOf("闪光") : action.counter;
     const raw = Math.round(b.atk * action.power * (b.exposed ? 1.5 : 1));
     const afterDefense = Math.max(0, raw - (hero?.def ?? 0));
-    const damage = Math.round(afterDefense * (100 - b.guard) / 100);
+    const shell = hero?.relic === 12 && !b.skillUsed;
+    const damage = Math.round(afterDefense * (100 - b.guard) / 100 * (shell ? 0.8 : 1));
     const details = [];
-    if (action.counter !== null) details.push(`${ELEMENTS[action.counter]}可打断`);
+    if (counter !== null) details.push(`${ELEMENTS[counter]}可打断`);
     if (action.effect) details.push(effects[action.effect]);
-    return { ...action, damage, desc: details.join("，") || "普通攻击" };
+    if (shell) details.push("潮甲片 −20%");
+    return { ...action, counter, damage, desc: details.join("，") || "普通攻击" };
 }
 
 export function preview(b, hero, elementId) {
-    const multiplier = form(b).multipliers[elementId];
+    const phase = form(b);
+    const multiplier = affinity(b, phase, elementId);
     const hints = [];
     // 负倍率直接为敌人恢复生命，护甲、连用惩罚与增伤不参与吸收。
     if (multiplier < 0) {
@@ -214,7 +290,13 @@ export function preview(b, hero, elementId) {
         damage *= hero.relic === 6 ? 0.75 : 0.5;
         hints.push(hero.relic === 6 ? "残影刃 · 保留 75%" : "连用减半");
     }
-    if (b.armor) damage *= 0.5;
+    if (hero.relic === 15 && b.lastElement >= 0 && b.lastElement !== elementId) {
+        damage *= 1.1;
+        hints.push("逆潮鳞 · 穿甲 +10%");
+    } else if (armored(b, phase)) {
+        damage *= 0.5;
+        hints.push("护甲减半");
+    }
     damage *= (100 + b.burst + b.slow) / 100;
     if (hero.relic === 7 && hero.hp * 5 <= hero.maxHp * 2) {
         damage *= 1.3;
@@ -316,10 +398,13 @@ export function statuses(b) {
     const active = [];
     const current = form(b);
     if (current.form) active.push(current.form);
-    if (current.multipliers[b.lastElement] > 0) {
+    if (current.tide) active.push(highTide(b, current) ? "涨潮" : "退潮");
+    if (current.echo && b.lastElement >= 0) {
+        active.push(`吸收${ELEMENTS[b.lastElement]}`);
+    } else if (affinity(b, current, b.lastElement) > 0) {
         active.push(`适应${ELEMENTS[b.lastElement]}`);
     }
-    if (b.armor) active.push("敌方护甲 50%");
+    if (armored(b, current)) active.push(current.spellWard ? "敌甲 50% · 施法可破" : "敌方护甲 50%");
     if (b.exposed) active.push("易伤 +50%");
     if (b.guard) active.push(`护盾 −${b.guard}%`);
     if (b.burst) active.push(`爆发 +${b.burst}% · ${b.burstTurns}击`);
