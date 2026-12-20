@@ -44,8 +44,27 @@ jobs:
 
     - name: Check code quality
       run: |
-        flake8 JOJOSoul-ng.py tests/ --extend-ignore=E402
+        flake8 JOJOSoul-ng.py expedition.py tests/ --extend-ignore=E402
         black --check .
+
+    - uses: actions/setup-node@v4
+      if: matrix.python-version == '3.12'
+      with:
+        node-version: '22'
+
+    - name: Test expedition and build offline edition
+      if: matrix.python-version == '3.12'
+      run: |
+        node --check web/expedition/app.mjs
+        node --test tests/*.test.mjs
+        python expedition.py
+
+    - name: Upload offline game
+      if: matrix.python-version == '3.12'
+      uses: actions/upload-artifact@v4
+      with:
+        name: JOJOSoul-expedition
+        path: dist/expedition.html
 
   # 桌面平台构建
   desktop:
@@ -94,6 +113,7 @@ jobs:
   # Web 版本构建 - 部署到 GitHub Pages
   web:
     name: Web Build (GitHub Pages)
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -108,28 +128,9 @@ jobs:
 
     - name: 准备 Pages 部署内容
       run: |
-        # 创建部署目录，只包含 Web 版运行所需文件
-        # Pyodide 在浏览器中通过 fetch 加载游戏代码
-        mkdir -p site/web
-        cp -r web/* site/web/
-        # 游戏主文件（web/script.js 通过 fetch('../JOJOSoul-ng.py') 加载）
-        cp JOJOSoul-ng.py site/
-        cp display_manager.py site/
-        # 根目录重定向页（跳转到 web/index.html）
-        cat > site/index.html << 'EOF'
-        <!DOCTYPE html>
-        <html lang="zh-CN">
-        <head>
-            <meta charset="UTF-8">
-            <meta http-equiv="refresh" content="0; url=web/index.html">
-            <title>JOJO Soul - 重定向中...</title>
-        </head>
-        <body>
-            <p>正在跳转到 Web 版游戏...</p>
-            <p>如果没有自动跳转，请 <a href="web/index.html">点击这里</a></p>
-        </body>
-        </html>
-        EOF
+        # 远征只需静态文件，经典版的 Worker 还会读取两个 Python 模块
+        mkdir -p site
+        cp -r web index.html JOJOSoul-ng.py display_manager.py site/
         # .nojekyll 避免 GitHub Pages 的 Jekyll 处理
         touch site/.nojekyll
         # 列出部署内容

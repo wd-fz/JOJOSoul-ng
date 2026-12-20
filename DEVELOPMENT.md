@@ -1,129 +1,69 @@
-# 开发环境设置指南
+# 开发指南
 
-## 环境要求
-
-- Python 3.12+
-- Git
-
-## 初始化开发环境
-
-### 1. 克隆仓库
 ```bash
-git clone git@github.com:chorusfruit-233/JOJOSoul-ng.git
+git clone https://github.com/wd-fz/JOJOSoul-ng.git
 cd JOJOSoul-ng
 ```
 
-### 2. 创建虚拟环境
+## 星蚀远征
+
+无需前端构建工具。使用 Python 3.12+ 在仓库根目录运行 `python -m http.server 3000`，浏览器打开 [Web 入口](http://localhost:3000/web/index.html)。调试静态页面时请通过 HTTP 访问，浏览器通常会限制从本地文件导入 ES 模块。
+
+| 文件 | 职责 |
+| --- | --- |
+| `web/index.html` | 战场、指令栏、弹窗和内联像素图标 |
+| `web/expedition/combat.mjs` | 敌人、元素、技能、遗物、预告和回合结算 |
+| `web/expedition/game.mjs` | 选区、连战、装备、成长、胜负、成就与存档校验 |
+| `web/expedition/journal.mjs` | 图鉴故事、悬赏条件和本场已用招式统计 |
+| `web/expedition/app.mjs` | 渲染、交互、特效、音效和浏览器存储 |
+| `web/expedition/style.css` | 响应式布局与精灵图定位 |
+| `web/expedition/art/` | WebP 场景、角色、技能与装备图标和本地字体 |
+| `expedition.py` | 将页面、脚本、样式、素材及字体许可证嵌入一个 HTML |
+
+规则模块与 DOM 无关。用 `newGame(mode, name)` 建档，`travel(state, stage)` 进入区域。战前可调用 `equip(state, stage)` 更换该地区掉落的遗物。使用 `buy` 和 `learn` 购买装备、升级技能。
+
+`act(state, "cast", id)` 施法，`act(state, "attack", id)` 发动元素攻击并结算该回合。敌人出招由 `intent` 预告，`preview` 计算伤害。招式在攻击前锁定，首领血线跨阶段后，下次行动才按新阶段计算。胜负结算写入 `state.result`，再次进入区域或开始无尽挑战前不会重复发奖。
+
+主线王座编号固定为 `FINAL`，群岛从 `HARBOR` 排到 `DRAGON`。普通战斗中 `trackAction` 只在动作成功后更新计数，`finish` 在升级前检查悬赏。纯氧结局、无尽和深海连战不计算悬赏。索引写入存档的任务和成就应追加在列表末尾。
+
+`sail(state, tier)` 开始四站连战，`advance(state, choice)` 在途中结算时选择补给并进入下一站。已通过的站点回合数记录在 `voyage.turns`，当前站使用 `battle.turn`。只有末站结算航线奖励和最少回合纪录。航线敌人上限由难度、站点、航线档位和补给共同决定，读档时会重算校验。
+
+远征存档使用 `jojosoul.expedition.v2`，音效偏好单独保存。`readSave` 为已有十二地区存档补齐四个海域和手册字段，已开打的旧战斗保留进度并跳过本场悬赏。迁移后由 `validSave` 和 `validBattle` 校验状态。区域、技能和元素的编号用于存档和图像定位，重新排序时需要考虑旧档兼容性。旧抽卡版的 `jojosoul.expedition.v1` 不会被读取或覆盖。
+
+使用 Node.js 22 或更高版本运行规则和完整通关测试。
+
 ```bash
-python3 -m venv venv
+node --check web/expedition/app.mjs
+node --test tests/*.test.mjs
+python expedition.py
 ```
 
-### 3. 激活虚拟环境
+离线导出器从 HTML 里的单一 CSS 与模块入口开始，内嵌样式表带引号的相对 `url()` 资源。它递归处理同目录的 `./文件名.mjs` 静态导入和再导出，在 import map 中每个模块只存一份。请避免循环依赖和动态导入。导出文件可通过 `python expedition.py <输出路径>` 指定。
 
-**Linux/Mac:**
-```bash
-source venv/bin/activate
-```
+提交前打开 `dist/expedition.html`，确认断网时能施法、攻击、切换区域和刷新续玩。请检查手机竖屏、横屏和桌面布局，以及按键、购物、遗物、重试和结局。
 
-**Windows:**
-```bash
-venv\Scripts\activate
-```
+## Python 启动器与经典模式
 
-### 4. 安装依赖
 ```bash
-pip install -r requirements.txt
-```
-
-### 5. 验证安装
-```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python JOJOSoul-ng.py
 ```
 
-## 开发工作流
+Windows PowerShell 用 `.venv\Scripts\Activate.ps1` 激活。图形入口需要 Tk 和可用的桌面环境。使用 `--expedition` 直接启动离线远征，使用 `--terminal` 直接进入经典终端模式。
 
-### 运行游戏
-```bash
-# 激活虚拟环境后
-python JOJOSoul-ng.py
-```
+`web/classic.html` 沿用原 Web Worker 和 Pyodide，仍会从网站根目录读取 `JOJOSoul-ng.py` 和 `display_manager.py`。保持远征桌面导出逻辑按需导入，以便经典 Web 版可以独立运行。
 
-### 打包为可执行文件
 ```bash
-pyinstaller --onefile --windowed --name "JOJOSoul" JOJOSoul-ng.py
-```
-
-### 测试
-```bash
-# 运行所有测试
 python -m pytest tests/ -v
-
-# 运行特定测试文件
-python -m pytest tests/test_player.py -v
-
-# 运行特定测试方法
-python -m pytest tests/test_player.py::TestPlayer::test_player_initialization -v
-```
-
-### 代码格式化
-```bash
-# 格式化代码
-black .
-
-# 检查代码格式
+flake8 JOJOSoul-ng.py expedition.py tests/ --extend-ignore=E402
 black --check .
-
-# 排序导入
-isort .
-
-# 检查代码质量
-flake8 .
+pyinstaller JOJOSoul.spec
 ```
 
-## 项目结构说明
+没有图形环境时可以设置 `CI=true` 跳过真实 GUI 用例。打包请使用仓库里的 spec 文件，它会把远征页面及素材带进可执行文件。生成的桌面程序在原游戏数据目录写入独立的 `expedition.html`，交给系统默认浏览器打开。
 
-```
-JOJOSoul-ng/
-├── JOJOSoul-ng.py    # 主游戏文件
-├── requirements.txt  # 项目依赖
-├── DEVELOPMENT.md    # 开发环境设置指南
-├── README.md        # 项目说明文档
-├── IFLOW.md         # iFlow 上下文文件
-├── .gitignore       # Git 忽略文件配置
-├── venv/            # 虚拟环境目录（不提交到版本控制）
-└── .github/workflows/
-    └── build.yml    # CI/CD 构建配置
-```
+## 贡献
 
-## 常见问题
-
-### 1. 模块未找到错误
-确保已激活虚拟环境并安装了依赖：
-```bash
-source venv/bin/activate  # Linux/Mac
-pip install -r requirements.txt
-```
-
-### 2. 图形界面无法显示
-确保系统支持图形界面，easygui 需要图形环境。
-
-### 3. 打包失败
-检查 PyInstaller 版本是否与 requirements.txt 中一致。
-
-## 贡献指南
-
-1. Fork 项目
-2. 创建功能分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 创建 Pull Request
-
-## 发布流程
-
-项目使用 GitHub Actions 自动构建多平台可执行文件：
-
-1. **推送到 master 分支**: 自动构建并上传 artifacts
-2. **推送版本标签**: 自动创建 Release 并上传多平台构建产物
-3. **夜间构建**: 每天自动运行测试和构建
-
-详细的发布指南请查看 [RELEASE.md](RELEASE.md)
+从 `master` 建立功能分支，完成修改和测试后提交 Pull Request。桌面发行记录和标签说明见 [RELEASE.md](RELEASE.md)。

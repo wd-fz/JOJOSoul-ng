@@ -1,75 +1,144 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JOJO Soul - Web 版</title>
-    <link rel="stylesheet" href="style.css">
-    <!-- 注册 COI Service Worker 以启用 SharedArrayBuffer -->
-    <script src="coi-serviceworker.js"></script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#100f21">
+    <title>JOJO Soul · 星蚀远征</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 26'%3E%3Cpath fill='%239367ef' d='M12 0h3v4h3v5h2V7h2v6h2v7h-3v3h-4v2H7v-2H3v-3H1v-9h2V8h2v4h2V7h2V5h3Z'/%3E%3Cpath fill='%23ffdd90' d='M12 10h2v4h2v3h2v5h-3v2H9v-2H7v-5h3v-3h2Z'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="expedition/style.css">
+    <script type="module" src="expedition/app.mjs"></script>
 </head>
 <body>
-    <!-- 加载界面 -->
-    <div id="loading">
-        <div class="loading-card">
-            <div class="spinner"></div>
-            <p id="loading-text">正在加载游戏...</p>
-            <p class="loading-hint">首次加载需要约 10-20 秒下载 Pyodide</p>
+    <!-- OFL -->
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="icons">
+        <symbol id="soul" viewBox="0 0 24 26">
+            <path fill="#7651ed" d="M12 0h3v4h3v5h2V7h2v6h2v7h-3v3h-4v2H7v-2H3v-3H1v-9h2V8h2v4h2V7h2V5h3Z"/>
+            <path fill="#c599ff" d="M12 0h3v5h-2v3h-2v3H9v4H5v-2H3v5H1v-7h2V8h2v4h2V7h2V5h3ZM20 7h2v6h2v4h-2v-2h-2ZM15 6h2v5h-2z"/>
+            <path fill="#ffdd90" d="M12 10h2v4h2v3h2v5h-3v2H9v-2H7v-5h3v-3h2Z"/>
+            <path fill="#fffce2" d="M12 16h2v3h2v3h-2v2h-3v-2h-1v-3h2Z"/>
+        </symbol>
+        <symbol id="sword" viewBox="0 0 18 18">
+            <path fill="#ff8879" d="M6 10V8h2V6h2V4h2V2h2V1h4v4h-1v2h-2v2h-2v2h-2v2H9z"/>
+            <path fill="#ffded1" d="M6 10V8h2V6h2V4h2V2h2V1h4v1h-2v2h-2v2h-2v2h-2v2H8v1H6z"/>
+            <path fill="#dda062" d="M0 15h2v-2h2v-2h2v3H4v2H3v2H0z"/>
+            <path fill="#ffcc83" d="M2 7h3v2h2v2h2v2h2v3H8v-2H6v-2H4v-2H2Z"/>
+        </symbol>
+        <symbol id="shield" viewBox="0 0 16 16">
+            <path fill="#bce5ff" d="M6 0h4v1h3v1h3v7h-2v3h-2v2h-2v2H6v-2H4v-2H2V9H0V2h3V1h3Z"/>
+            <path fill="#577eea" d="M6 2h4v1h2v1h2v4h-2v3h-2v2H8v1H7v-1H6v-2H4V8H2V4h2V3h2Z"/>
+            <path fill="#95cdff" d="M6 2h2v12H7v-1H6v-2H4V8H2V4h2V3h2Z"/>
+        </symbol>
+        <symbol id="heart" viewBox="0 0 16 14">
+            <path fill="currentColor" d="M2 0h4v2h4V0h4v2h2v5h-2v2h-2v2h-2v2H9v1H7v-1H6v-2H4V9H2V7H0V2h2Z"/>
+            <path fill="#fff" opacity=".7" d="M2 2h3v2H4v1H2z"/>
+        </symbol>
+        <symbol id="coin" viewBox="0 0 16 16">
+            <path fill="#c2753d" d="M4 0h8v2h2v2h2v8h-2v2h-2v2H4v-2H2v-2H0V4h2V2h2Z"/>
+            <path fill="#ffdb63" d="M4 0h7v2h2v2h1v7h-2v2h-2v1H4v-2H2v-2H0V4h2V2h2Z"/>
+            <path fill="#e99a30" d="M4 4h6v6H4Z"/><path fill="#fffaba" d="M4 1h6v2H4zM2 3h2v3H2zM6 4h2v5H6Z"/>
+        </symbol>
+        <symbol id="shop" viewBox="0 0 22 22">
+            <path fill="currentColor" fill-rule="evenodd" d="M3 1h16v2h1v3h2v5h-2v9H2v-9H0V6h2V3h1zm1 10v7h5v-6h5v6h4v-7h-2V9h-2v2H8V9H6v2zm2-8v4h2V3zm8 0v4h2V3z"/>
+        </symbol>
+        <symbol id="trophy" viewBox="0 0 22 22">
+            <path fill="currentColor" fill-rule="evenodd" d="M5 1h12v2h5v6h-2v2h-5v2h-2v4h3v2h2v2H4v-2h2v-2h3v-4H7v-2H2V9H0V3h5zm0 4H2v3h3zm12 0v3h3V5zm-9-2v5h2V3z"/>
+        </symbol>
+        <symbol id="star" viewBox="0 0 22 22">
+            <path fill="currentColor" d="M10 0h2v4h2v3h2v2h3v1h3v2h-3v1h-3v2h-2v3h-2v4h-2v-4H8v-3H6v-2H3v-1H0v-2h3V9h3V7h2V4h2Z"/>
+        </symbol>
+        <symbol id="log" viewBox="0 0 22 22">
+            <path fill="currentColor" fill-rule="evenodd" d="M3 1h16v2h2v5h-4v10h-2v2H2v-2H0v-5h3V3H1v2H0V3h1V1zm2 2v10h9v5h1V3zm-3 12v3h10v-3zM17 3v3h2V3zm-10 2h6v2H7zm0 4h5v2H7z"/>
+        </symbol>
+        <symbol id="sound" viewBox="0 0 22 22">
+            <path fill="currentColor" d="M0 7h4V5h2V3h2V1h3v20H8v-2H6v-2H4v-2H0zm13 0h2v2h2v4h-2v2h-2v-2h1V9h-1ZM16 3h2v2h2v2h2v8h-2v2h-2v2h-2v-3h2v-2h1V8h-1V6h-2Z"/>
+        </symbol>
+        <symbol id="mute" viewBox="0 0 22 22">
+            <path fill="currentColor" d="M0 7h4V5h2V3h2V1h3v20H8v-2H6v-2H4v-2H0zm13 0h3v2h3V7h3v3h-2v2h2v3h-3v-2h-3v2h-3v-3h2v-2h-2Z"/>
+        </symbol>
+        <symbol id="gear" viewBox="0 0 22 22">
+            <path fill="currentColor" fill-rule="evenodd" d="M8 0h6v3h2V2h3v1h1v3h-1v2h3v6h-3v2h1v3h-1v1h-3v-1h-2v3H8v-3H6v1H3v-1H2v-3h1v-2H0V8h3V6H2V3h1V2h3v1h2zm1 6v1H7v2H6v4h1v2h2v1h4v-1h2v-2h1V9h-1V7h-2V6z"/>
+        </symbol>
+        <symbol id="pin" viewBox="0 0 16 20">
+            <path fill="currentColor" fill-rule="evenodd" d="M4 0h8v2h2v2h2v7h-2v2h-2v3h-2v2H9v2H7v-2H6v-2H4v-3H2v-2H0V4h2V2h2zm1 4v6h6V4z"/>
+        </symbol>
+        <symbol id="journal" viewBox="0 0 20 20">
+            <path fill="currentColor" fill-rule="evenodd" d="M1 3h7v1h4V3h7v13h-7v1H8v-1H1zm2 2v9h5v1h1V6H8V5zm14 0h-5v1h-1v9h1v-1h5z"/>
+        </symbol>
+        <symbol id="skull" viewBox="0 0 16 16">
+            <path fill="currentColor" fill-rule="evenodd" d="M4 1h8v1h2v2h2v7h-2v1h-2v3h-2v-2H9v2H7v-2H6v2H4v-3H2v-1H0V4h2V2h2zm-1 5v4h3V7zm10 0-3 1v3h3z"/>
+        </symbol>
+        <symbol id="skip" viewBox="0 0 18 16">
+            <path fill="currentColor" d="M0 1h3v2h2v2h2v2h2v2H7v2H5v2H3v2H0v-3h2v-2h2V6H2V4H0zm9 0h3v2h2v2h2v2h2v2h-2v2h-2v2h-2v2H9v-3h2v-2h2V6h-2V4H9Z"/>
+        </symbol>
+        <symbol id="cross" viewBox="0 0 14 14">
+            <path fill="currentColor" d="M0 0h3v2h2v2h4V2h2V0h3v3h-2v2h-2v4h2v2h2v3h-3v-2H9v-2H5v2H3v2H0v-3h2V9h2V5H2V3H0Z"/>
+        </symbol>
+    </svg>
+    <header>
+        <h1><svg aria-hidden="true"><use href="#soul"/></svg><span>JOJO <b>SOUL</b></span></h1>
+        <button class="location" data-action="map" aria-label="查看世界地图">
+            <svg aria-hidden="true"><use href="#pin"/></svg>
+            <strong id="area">暮色断桥</strong>
+            <span class="chevron"></span>
+        </button>
+        <nav aria-label="游戏菜单">
+            <button data-action="shop" aria-label="金币与商店" class="money"><svg aria-hidden="true"><use href="#coin"/></svg><b id="gold"></b></button>
+            <i></i>
+            <button data-action="history" aria-label="战报"><svg aria-hidden="true"><use href="#log"/></svg><span>战报</span></button>
+            <button data-action="sound" aria-label="音效"><svg aria-hidden="true"><use href="#sound"/></svg></button>
+            <button data-action="settings" aria-label="设置"><svg aria-hidden="true"><use href="#gear"/></svg></button>
+        </nav>
+    </header>
+    <main>
+        <section class="arena" aria-label="战场">
+            <div class="scenery" aria-hidden="true"></div>
+            <div class="motes" aria-hidden="true"></div>
+            <button class="quest" id="quest"></button>
+            <div class="fighter hero">
+                <div class="actor" aria-hidden="true"><i class="sprite"></i></div>
+                <div class="stats" id="hero"></div>
+            </div>
+            <div class="fighter foe">
+                <div class="actor" aria-hidden="true"><i class="sprite"></i></div>
+                <button id="intent" data-action="intent"></button>
+                <div class="stats" id="foe"></div>
+            </div>
+            <div class="turn" id="turn"></div>
+            <div id="toast" role="status" hidden></div>
+        </section>
+        <section class="console" aria-label="战斗指令">
+            <button class="readout" data-action="intent" id="readout"></button>
+            <div class="side left">
+                <button class="profile" data-action="skills">
+                    <span id="level"></span><span id="xp"></span>
+                    <i class="xpbar"><i></i></i>
+                </button>
+                <button class="gold" data-action="map"><svg aria-hidden="true"><use href="#pin"/></svg>世界地图</button>
+                <button class="command" data-action="shop"><svg aria-hidden="true"><use href="#shop"/></svg>商店</button>
+            </div>
+            <div class="actions">
+                <div id="elements" aria-label="元素攻击"></div>
+                <div id="skills" aria-label="主动技能"></div>
+            </div>
+            <div class="side right">
+                <div class="items">
+                    <button data-action="potion" aria-label="使用药水"></button>
+                    <button data-action="oxygen" aria-label="纯氧"></button>
+                </div>
+                <button class="command" data-action="skills"><svg aria-hidden="true"><use href="#star"/></svg>技能<span id="points"></span></button>
+                <button class="command" data-action="bounties"><svg aria-hidden="true"><use href="#journal"/></svg>手册</button>
+            </div>
+        </section>
+        <div id="announce" class="sr" aria-live="polite"></div>
+    </main>
+    <dialog aria-labelledby="title">
+        <div class="window">
+            <button data-action="close" class="close" aria-label="关闭"><svg aria-hidden="true"><use href="#cross"/></svg></button>
+            <h2 id="title"></h2>
+            <div id="content"></div>
         </div>
-    </div>
-
-    <!-- 游戏主界面 -->
-    <div id="game-container" style="display: none;">
-        <header>
-            <div class="header-left">
-                <h1>JOJO Soul</h1>
-                <span class="version">v2.3.0</span>
-            </div>
-            <div class="header-right">
-                <button class="icon-btn" id="btn-clear" title="清屏">清屏</button>
-                <button class="icon-btn" id="btn-restart" title="重新开始">重启</button>
-            </div>
-        </header>
-
-        <main id="game-main">
-            <div id="game-output"></div>
-        </main>
-
-        <footer>
-            <p>JOJO Soul · 基于 Pyodide 的 Web 版 · WASM 运行 Python</p>
-        </footer>
-    </div>
-
-    <!-- 现代模态对话框 -->
-    <div id="modal-overlay" class="modal-overlay">
-        <div class="modal">
-            <div class="modal-header">
-                <h2 id="modal-title">标题</h2>
-            </div>
-            <div class="modal-body" id="modal-body">
-                <!-- 动态内容 -->
-            </div>
-            <div id="modal-input-group" class="modal-input-group" style="display: none;">
-                <input type="text" id="modal-input" autocomplete="off" />
-            </div>
-            <div class="modal-actions" id="modal-actions">
-                <!-- 动态按钮 -->
-            </div>
-        </div>
-    </div>
-
-    <script src="script.js"></script>
-    <script>
-        // 清屏按钮
-        document.getElementById('btn-clear').addEventListener('click', () => {
-            document.getElementById('game-output').innerHTML = '';
-        });
-        // 重启按钮
-        document.getElementById('btn-restart').addEventListener('click', () => {
-            if (confirm('确定要重新开始游戏吗？当前进度将丢失。')) {
-                location.reload();
-            }
-        });
-    </script>
+    </dialog>
+    <noscript>请启用 JavaScript 来玩《星蚀远征》。</noscript>
 </body>
 </html>

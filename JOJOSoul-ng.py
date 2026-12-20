@@ -35,6 +35,25 @@ def get_save_path() -> Path:
     return save_dir / "savegame.dat"
 
 
+def launch_expedition(show_error=None):
+    """按需加载桌面导出工具，经典版的 Web Worker 无需该模块。"""
+    import webbrowser
+
+    from expedition import build_expedition
+
+    try:
+        output = build_expedition(get_save_path().with_name("expedition.html"))
+        if webbrowser.open(output.as_uri()):
+            return
+        message = f"未能启动浏览器，请手动打开以下文件：\n{output}"
+    except (OSError, ValueError, webbrowser.Error) as error:
+        message = f"星蚀远征启动失败：{error}"
+
+    if show_error is None:
+        raise SystemExit(message)
+    show_error(message, "星蚀远征")
+
+
 class Player:
     def __init__(self, name="勇者", display=None):
         self.name = name
@@ -1897,86 +1916,53 @@ class Game:
     def run(self):
         # 显示模式选择（仅在启动时显示一次）
         if not hasattr(self, "_mode_selected"):
-            # 检查命令行参数
-            selected_mode = None
-            import sys
-
+            if "--expedition" in sys.argv:
+                return launch_expedition()
             if "--terminal" in sys.argv or "-t" in sys.argv:
                 selected_mode = "terminal"
             elif "--gui" in sys.argv or "-g" in sys.argv:
                 selected_mode = "gui"
             elif "--both" in sys.argv or "-b" in sys.argv:
                 selected_mode = "both"
-
-            # 如果没有命令行参数，显示模式选择界面
-            if selected_mode is None:
-                # 优先尝试GUI模式，如果GUI不可用才回退到终端模式选择
-                # 先尝试GUI模式
+            else:
+                expedition = "星蚀远征（离线浏览器版）"
+                classic = {
+                    "经典版 · 图形界面": "gui",
+                    "经典版 · 命令行界面": "terminal",
+                    "经典版 · 混合模式": "both",
+                }
                 try:
                     import easygui
 
-                    mode_choices = [
-                        "GUI模式 (图形界面)",
-                        "终端模式 (命令行界面)",
-                        "混合模式 (优先GUI，失败时使用终端)",
-                    ]
-
                     selection = easygui.choicebox(
-                        "JOJO Soul - 显示模式选择\n\n请选择您偏好的显示模式：",
-                        "选择显示模式",
-                        choices=mode_choices,
+                        "请选择游戏模式",
+                        "JOJO Soul",
+                        choices=[expedition, *classic],
                     )
-
-                    if selection == "GUI模式 (图形界面)":
-                        selected_mode = "gui"
-                    elif selection == "终端模式 (命令行界面)":
-                        selected_mode = "terminal"
-                    elif selection == "混合模式 (优先GUI，失败时使用终端)":
-                        selected_mode = "both"
-                    else:
-                        selected_mode = "both"  # 默认混合模式
                 except Exception:
-                    # GUI不可用，使用终端模式选择
-                    mode_choices = [
-                        "GUI模式 (图形界面)",
-                        "终端模式 (命令行界面)",
-                        "混合模式 (优先GUI，失败时使用终端)",
-                    ]
-
+                    # 无 Tk 或没有可用的显示器时沿用终端选择。
                     print("=== JOJO Soul - 显示模式选择 ===")
-                    print("请选择您偏好的显示模式：")
-                    for i, choice in enumerate(mode_choices):
-                        print(f"{i + 1}. {choice}")
-
-                    selected_mode = "both"  # 默认值
+                    for index, label in enumerate(classic, 1):
+                        print(f"{index}. {label}")
                     while True:
                         try:
-                            selection = input(
+                            choice = input(
                                 "请输入选择 (1-3，默认为3): "
                             ).strip()
-                            if not selection:
-                                selection = "3"
-
-                            if selection == "1":
-                                selected_mode = "gui"
-                                print("已选择：GUI模式")
-                                break
-                            elif selection == "2":
-                                selected_mode = "terminal"
-                                print("已选择：终端模式")
-                                break
-                            elif selection == "3":
-                                selected_mode = "both"
-                                print("已选择：混合模式")
-                                break
-                            else:
-                                print("无效选择，请输入1-3")
                         except KeyboardInterrupt:
-                            print("\n使用默认混合模式")
-                            selected_mode = "both"
+                            choice = "3"
+                        if not choice or choice in ("1", "2", "3"):
+                            selected_mode = list(classic.values())[
+                                int(choice or "3") - 1
+                            ]
                             break
-                        except ValueError:
-                            print("请输入有效数字")
+                        print("无效选择，请输入1-3")
+                else:
+                    if selection is None:
+                        return
+                    if selection == expedition:
+                        return launch_expedition(easygui.msgbox)
+                    selected_mode = classic[selection]
 
             # 现在根据用户选择创建DisplayManager
             from display_manager import DisplayManager

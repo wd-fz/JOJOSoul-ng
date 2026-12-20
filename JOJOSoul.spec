@@ -31,8 +31,8 @@ a = Analysis(
     pathex=[str(ROOT_DIR)],
     binaries=[],
     datas=[
-        # 添加数据文件（如果有）
-        # (str(ROOT_DIR / "data"), "data"),
+        (str(ROOT_DIR / "web" / "index.html"), "web"),
+        (str(ROOT_DIR / "web" / "expedition"), "web/expedition"),
     ],
     hiddenimports=[
         # 隐藏导入
