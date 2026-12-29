@@ -32,6 +32,8 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(ROOT_DIR / "web" / "index.html"), "web"),
+        (str(ROOT_DIR / "web" / "arena"), "web/arena"),
+        (str(ROOT_DIR / "web" / "expedition.html"), "web"),
         (str(ROOT_DIR / "web" / "expedition"), "web/expedition"),
     ],
     hiddenimports=[

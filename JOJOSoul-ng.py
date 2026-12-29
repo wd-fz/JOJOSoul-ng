@@ -35,23 +35,28 @@ def get_save_path() -> Path:
     return save_dir / "savegame.dat"
 
 
-def launch_expedition(show_error=None):
+def launch_expedition(show_error=None, *, rpg=False):
     """按需加载桌面导出工具，经典版的 Web Worker 无需该模块。"""
     import webbrowser
 
     from expedition import build_expedition
 
+    title = "星蚀远征" if rpg else "星蚀对决"
     try:
-        output = build_expedition(get_save_path().with_name("expedition.html"))
+        # 保留旧版远征的 file: 存档路径，格斗版也可离线切回远征。
+        folder = get_save_path().parent
+        output = build_expedition(folder / "expedition.html", rpg=True)
+        if not rpg:
+            output = build_expedition(folder / "arena.html", desktop=True)
         if webbrowser.open(output.as_uri()):
             return
         message = f"未能启动浏览器，请手动打开以下文件：\n{output}"
     except (OSError, ValueError, webbrowser.Error) as error:
-        message = f"星蚀远征启动失败：{error}"
+        message = f"{title}启动失败：{error}"
 
     if show_error is None:
         raise SystemExit(message)
-    show_error(message, "星蚀远征")
+    show_error(message, title)
 
 
 class Player:
@@ -1916,8 +1921,10 @@ class Game:
     def run(self):
         # 显示模式选择（仅在启动时显示一次）
         if not hasattr(self, "_mode_selected"):
-            if "--expedition" in sys.argv:
+            if "--arena" in sys.argv or "--expedition" in sys.argv:
                 return launch_expedition()
+            if "--rpg" in sys.argv:
+                return launch_expedition(rpg=True)
             if "--terminal" in sys.argv or "-t" in sys.argv:
                 selected_mode = "terminal"
             elif "--gui" in sys.argv or "-g" in sys.argv:
@@ -1925,7 +1932,8 @@ class Game:
             elif "--both" in sys.argv or "-b" in sys.argv:
                 selected_mode = "both"
             else:
-                expedition = "星蚀远征（离线浏览器版）"
+                arena = "星蚀对决 · 3D 格斗"
+                expedition = "星蚀远征 · 回合制"
                 classic = {
                     "经典版 · 图形界面": "gui",
                     "经典版 · 命令行界面": "terminal",
@@ -1937,32 +1945,35 @@ class Game:
                     selection = easygui.choicebox(
                         "请选择游戏模式",
                         "JOJO Soul",
-                        choices=[expedition, *classic],
+                        choices=[arena, expedition, *classic],
                     )
                 except Exception:
                     # 无 Tk 或没有可用的显示器时沿用终端选择。
                     print("=== JOJO Soul - 显示模式选择 ===")
-                    for index, label in enumerate(classic, 1):
+                    modes = [*classic, arena, expedition]
+                    for index, label in enumerate(modes, 1):
                         print(f"{index}. {label}")
                     while True:
                         try:
                             choice = input(
-                                "请输入选择 (1-3，默认为3): "
+                                "请输入选择 (1-5，默认为3): "
                             ).strip()
                         except KeyboardInterrupt:
                             choice = "3"
-                        if not choice or choice in ("1", "2", "3"):
-                            selected_mode = list(classic.values())[
-                                int(choice or "3") - 1
-                            ]
+                        if not choice or choice in ("1", "2", "3", "4", "5"):
+                            selection = modes[int(choice or "3") - 1]
                             break
-                        print("无效选择，请输入1-3")
+                        print("无效选择，请输入1-5")
+                    show_error = None
                 else:
-                    if selection is None:
-                        return
-                    if selection == expedition:
-                        return launch_expedition(easygui.msgbox)
-                    selected_mode = classic[selection]
+                    show_error = easygui.msgbox
+                if selection is None:
+                    return
+                if selection in (arena, expedition):
+                    return launch_expedition(
+                        show_error, rpg=selection == expedition
+                    )
+                selected_mode = classic[selection]
 
             # 现在根据用户选择创建DisplayManager
             from display_manager import DisplayManager
