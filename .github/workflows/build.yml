@@ -52,19 +52,23 @@ jobs:
       with:
         node-version: '22'
 
-    - name: Test expedition and build offline edition
+    - name: Test games and build offline editions
       if: matrix.python-version == '3.12'
       run: |
+        node --check web/arena/app.mjs
         node --check web/expedition/app.mjs
         node --test tests/*.test.mjs
         python expedition.py
+        python expedition.py --rpg
 
     - name: Upload offline game
       if: matrix.python-version == '3.12'
       uses: actions/upload-artifact@v4
       with:
         name: JOJOSoul-expedition
-        path: dist/expedition.html
+        path: |
+          dist/expedition.html
+          dist/rpg.html
 
   # 桌面平台构建
   desktop:
@@ -128,7 +132,7 @@ jobs:
 
     - name: 准备 Pages 部署内容
       run: |
-        # 远征只需静态文件，经典版的 Worker 还会读取两个 Python 模块
+        # 格斗和远征只需静态文件，经典版的 Worker 还会读取两个 Python 模块
         mkdir -p site
         cp -r web index.html JOJOSoul-ng.py display_manager.py site/
         # .nojekyll 避免 GitHub Pages 的 Jekyll 处理

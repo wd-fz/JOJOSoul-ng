@@ -25,7 +25,8 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 
 # 复制源代码
 COPY JOJOSoul-ng.py display_manager.py expedition.py JOJOSoul.spec ./
-COPY web/index.html ./web/
+COPY web/index.html web/expedition.html ./web/
+COPY web/arena/ ./web/arena/
 COPY web/expedition/ ./web/expedition/
 
 # 修改 spec 文件以支持 ARM64

@@ -553,7 +553,7 @@ function inspect() {
 
 function settings() {
     const classic = location.protocol.startsWith("http") && !$("#font-license")
-        ? '<a href="classic.html">进入经典模式</a>' : "";
+        ? '<a href="index.html">进入 3D 格斗《星蚀对决》</a><a href="classic.html">进入经典模式</a>' : "";
     show("游戏设置", `<p>${MODES[state.mode].name}模式 · ${state.kills} 场胜利</p>
         <div class="options">
         <button data-action="help">战斗指南</button>

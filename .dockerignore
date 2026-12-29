@@ -62,7 +62,9 @@ temp
 # Mobile
 mobile/
 
-# 仅打包远征模式所需的 Web 资源
+# 仅打包格斗和远征模式所需的 Web 资源
 web/*
 !web/index.html
+!web/arena/
+!web/expedition.html
 !web/expedition/
