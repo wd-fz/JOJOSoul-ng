@@ -32,7 +32,7 @@ export const STYLES = [
 const jabs = [
     { startup: 6, frames: 18, reach: 1.48, lunge: .22, damage: 4, drain: 13, stun: 13, push: 1.7 },
     { startup: 6, frames: 18, reach: 1.53, lunge: .25, damage: 5, drain: 15, stun: 15, push: 2 },
-    { startup: 9, frames: 27, reach: 1.68, lunge: .38, damage: 8, drain: 20, stun: 21, push: 7 },
+    { startup: 9, frames: 36, reach: 1.68, lunge: .38, damage: 8, drain: 20, stun: 21, push: 7 },
 ];
 const heavy = { startup: 16, frames: 40, reach: 1.88, lunge: .45, damage: 11, drain: 42, stun: 24, push: 8 };
 const specials = [
@@ -146,7 +146,11 @@ function control(m, f, input) {
     if ((command === "special" && f.specialCD > 0) || (command === "ultimate" && f.energy < 100) ||
         (command === "dash" && f.dashCD > 0)) command = "";
 
-    if (f.frames && f.frame >= f.frames) pose(f, "idle");
+    if (f.frames && f.frame >= f.frames) {
+        // 破防的硬直结束后恢复部分防御，避免防御值停在 0 被连续破防。
+        if (!f.guard && ["hit", "stun"].includes(f.action)) f.guard = 50;
+        pose(f, "idle");
+    }
     if (f.move) {
         // 轻拳命中后可取消收招，空挥和被防住则保留破绽。
         if (f.action !== "light" || !f.connected || f.frame < f.move.startup + 4 || f.chain >= 3 ||
@@ -389,16 +393,29 @@ function decide(m) {
     return random(m) < .57 ? { light: true } : { heavy: true };
 }
 
+const GUARD_UP = [.15, .85, .9], PUNISH = [.2, .9, .95];
+
 function cpuInput(m) {
-    const self = m.fighters[1];
+    const [opponent, self] = m.fighters;
     // 收招后留出可反击的窗口。高难度倾向打完整套三连。
     if (self.move && self.frame === 1) {
-        const chain = self.chain && self.chain < 3 && random(m) < [.45, .75, .95][m.difficulty];
+        const chain = self.chain && self.chain < 3 && random(m) < [.45, .9, .95][m.difficulty];
         m.cpu.input = chain ? { light: true } : {};
-        m.cpu.wait = self.frames + [56, 34, 12][m.difficulty];
+        m.cpu.wait = self.frames + [56, 24, 12][m.difficulty];
     }
-    if (self.move && self.frame === self.frames && random(m) < [.16, .52, .78][m.difficulty]) {
+    if (self.move && self.frame === self.frames && random(m) < [.16, .78, .78][m.difficulty]) {
         m.cpu.input = { block: true };
+    }
+    // 受击后尝试举盾，防住近身攻击后抢先反击，被推远时改用重击，使重复同一套连招不再稳赢。
+    if (self.action === "hit" && self.frame === 0) {
+        m.cpu.input = random(m) < GUARD_UP[m.difficulty] ? { block: true } : {};
+        m.cpu.wait = self.frames + 18;
+    }
+    if (self.action === "block" && self.guardLock === 1 && opponent.move && opponent.spent &&
+        opponent.frame < opponent.frames && random(m) < PUNISH[m.difficulty]) {
+        const d = Math.hypot(self.x - opponent.x, self.z - opponent.z);
+        m.cpu.input = d < jabs[0].reach + jabs[0].lunge ? { light: true } : { heavy: true };
+        m.cpu.wait = jabs[0].frames;
     }
     if (--m.cpu.wait <= 0) {
         m.cpu.wait = [29, 16, 9][m.difficulty] + Math.floor(random(m) * 6);
