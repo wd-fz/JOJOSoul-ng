@@ -208,3 +208,34 @@ test("三档电脑都能打完整场，相同种子在不同刷新率下判定�
     };
     assert.deepEqual(play(30), play(144));
 });
+
+test("破防硬直结束后恢复一半防御，不会被连续破防", () => {
+    const m = duel();
+    const b = m.fighters[1];
+    b.guard = 10;
+    frames(m, 1, {}, { block: true });
+    frames(m, 7, {}, { block: true });
+    assert.ok(frames(m, 20, { light: true }, { block: true }).includes("break"));
+    assert.equal(b.guard, 0);
+    frames(m, 60, {}, { block: true });
+    assert.equal(b.action, "block");
+    assert.equal(b.guard, 50);
+    assert.ok(!frames(m, 20, { x: 1, light: true }, { block: true }).includes("break"));
+});
+
+test("一直按住轻击无法压制高手电脑，标准电脑也能取胜", () => {
+    const wins = difficulty => {
+        let n = 0;
+        for (let seed = 1; seed <= 40; seed++) {
+            const m = createMatch({ difficulty, seed: seed * 7919, styles: [0, seed % 5] });
+            while (m.phase !== "over") {
+                const { fx, fz } = m.fighters[0];
+                step(m, [{ x: fx, z: fz, light: true }]);
+            }
+            n += m.winner === 0;
+        }
+        return n;
+    };
+    assert.ok(wins(2) <= 8);
+    assert.ok(wins(1) <= 32);
+});
